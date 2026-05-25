@@ -1,0 +1,5 @@
+ID,title,descr,stock,price,author_ID,genre_ID
+1,Dune,A desert planet epic,10,12.99,1,2
+2,Dune Messiah,The sequel to Dune,5,11.99,1,2
+3,Foundation,The fall of the Galactic Empire,8,9.99,2,2
+4,The Left Hand of Darkness,A tale of a genderless society,3,10.99,3,2
