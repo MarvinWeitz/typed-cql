@@ -27,7 +27,7 @@
  *   TypeScript infers this from the plural class passed to the constructor.
  */
 
-import cds, { type QueryAPI } from '@sap/cds';
+import cds, { type column_expr, type Query, type QueryAPI } from '@sap/cds';
 import type {
   DotPath,
   ExpandInput,
@@ -97,9 +97,7 @@ export class TypedCQL<TSingular> {
   async get<const TExpand extends ExpandInput>(options: SelectOptions<TSingular> & { expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>> }): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>>[]>;
   async get(options?: SelectOptions<TSingular>): Promise<TSingular[]>;
   async get(options: SelectOptions<TSingular> & { expand?: ExpandInput } = {}): Promise<unknown[]> {
-    const defaultLimit: number = (cds.env as Record<string, unknown> & {
-      query?: { limit?: { max?: number } }
-    }).query?.limit?.max ?? 1000;
+    const defaultLimit: number = cds.env.query?.limit?.max ?? 1000;
     const { expand, ...rest } = options;
     const resolved: SelectOptions<TSingular> = { limit: defaultLimit, ...rest };
     if (resolved.limit === Infinity) delete resolved.limit;
@@ -141,8 +139,7 @@ export class TypedCQL<TSingular> {
   async getByPK(pk: PK, expand?: ExpandInput): Promise<unknown> {
     if (!expand) return this._run(SELECT.from(this.entityName, pk));
     const expandColumns = Array.isArray(expand) ? expand : [expand];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return this._run(SELECT.from(this.entityName, pk).columns('*', ...(expandColumns as any)));
+    return this._run(SELECT.from(this.entityName, pk).columns('*', ...(expandColumns as column_expr[])));
   }
 
   /**
@@ -152,8 +149,7 @@ export class TypedCQL<TSingular> {
    * const openCount = await repo.count({ status: 'open' });
    */
   async count(where?: WhereClause<TSingular>): Promise<number> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let query: any = SELECT.from(this.entityName).columns('count(*) as count');
+    let query = SELECT.from(this.entityName).columns('count(*) as count');
     if (where && Object.keys(where).length) query = query.where(where);
     const [row] = await this._run<Array<{ count: number }>>(query);
     return row?.count ?? 0;
@@ -213,8 +209,7 @@ export class TypedCQL<TSingular> {
     dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
   ): Promise<WriteResult<TSingular>> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let query: any;
+    let query: INSERT<Partial<TSingular>>;
     if (valuesOrRows !== undefined) {
       const q = INSERT.into(this.entityName).columns(...(dataOrColumns as string[]));
       query = Array.isArray(valuesOrRows[0])
@@ -226,7 +221,7 @@ export class TypedCQL<TSingular> {
     }
     const result = await this._run(query);
     try {
-      return [...(result as Iterable<Partial<TSingular>>)];
+      return [...result];
     } catch {
       return [];
     }
@@ -257,8 +252,7 @@ export class TypedCQL<TSingular> {
     dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
   ): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let query: any;
+    let query: UPSERT<Partial<TSingular>>;
     if (valuesOrRows !== undefined) {
       const q = UPSERT.into(this.entityName).columns(...(dataOrColumns as string[]));
       const rows = Array.isArray(valuesOrRows[0]) ? valuesOrRows as ScalarValue[][] : [valuesOrRows as ScalarValue[]];
@@ -279,8 +273,7 @@ export class TypedCQL<TSingular> {
    * await repo.update({ ID: 42 }, { stock: { '-=': 1 } });
    */
   async update(where: WhereClause<TSingular>, data: UpdateData<TSingular>): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await this._run(UPDATE(this.entityName).set(data as any).where(where));
+    await this._run(UPDATE(this.entityName).set(data).where(where));
   }
 
   /**
@@ -314,12 +307,10 @@ export class TypedCQL<TSingular> {
 
     if (expand) {
       const expandColumns = Array.isArray(expand) ? expand : [expand];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      query = query.columns('*', ...(expandColumns as any));
+      query = query.columns('*', ...expandColumns);
     } else if (inline) {
       const inlineColumns = Array.isArray(inline) ? inline : [inline];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      query = query.columns('*', ...(inlineColumns as any));
+      query = query.columns('*', ...inlineColumns);
     } else if (columns?.length) {
       query = query.columns(...columns);
     }
@@ -357,9 +348,7 @@ export class TypedCQL<TSingular> {
    * none was provided.
    */
   private async _run<R = TSingular[]>(query: unknown): Promise<R> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const runner: QueryAPI = this.queryApi ?? (cds as any).db;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return runner.run(query as any) as Promise<R>;
+    const runner: QueryAPI = this.queryApi ?? cds.db;
+    return runner.run(query as Query);
   }
 }
