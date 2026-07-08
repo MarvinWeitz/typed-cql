@@ -32,7 +32,62 @@ await books.update({ ID: 10 }, { stock: 5 });
 await books.delete(10);
 ```
 
-Pass the model-qualified class (`bookshop.Books`) to bypass service hooks, or the service-qualified class (`BookshopService.Books`) to route through them.
+By default queries run against `cds.db` (direct database access). To route them
+through a service — so its handlers and auth apply — pass the service as the
+second constructor argument. See [Routing through a Service](#routing-through-a-service).
+
+## Routing through a Service
+
+CAP distinguishes between talking to the **database** directly and going through
+a **service**. Direct DB access is fast and bypasses everything; a service applies
+its `before`/`on`/`after` handlers, input validation, and authorization.
+
+`TypedCQL` dispatches every query through a [`QueryAPI`](https://cap.cloud.sap/docs/node.js/core-services#core-services)
+— the base class shared by `cds.Service`, `cds.Transaction`, and `cds.db`
+(a `DatabaseService`). The constructor's optional second argument selects the target:
+
+```typescript
+import cds from '@sap/cds';
+import { TypedCQL } from '@cbs-consulting/typed-cql';
+import { Books, Book } from '#cds-models/my.bookshop';
+
+// Default — runs on cds.db, bypassing service handlers and auth
+const dbBooks = new TypedCQL<Book>(Books);
+
+// Route through a connected service — handlers (before/on/after) and auth apply
+const srv = await cds.connect.to('BookshopService');
+const svcBooks = new TypedCQL<Book>(Books, srv);
+
+await svcBooks.get();                     // fires the service's READ handlers
+await svcBooks.insert({ title: 'Dune' }); // fires before/after CREATE handlers
+```
+
+Any `QueryAPI` works as the second argument:
+
+```typescript
+new TypedCQL<Book>(Books, cds.db); // explicit direct DB access (same as omitting it)
+new TypedCQL<Book>(Books, srv);    // a connected Service
+
+// A transaction — note the distinction:
+await srv.tx(async (tx) => {
+  new TypedCQL<Book>(Books, tx);   // service transaction → handlers fire
+});
+await cds.tx(async (tx) => {
+  new TypedCQL<Book>(Books, tx);   // db transaction → handlers do NOT fire
+});
+```
+
+> **The entity must be exposed by the service you route through.** When passing a
+> service, the entity name (taken from the class's `.name`) has to be one the
+> service exposes — e.g. `BookshopService.Books`, not the database-level
+> `my.bookshop.Books`. If you generate a service model with `cds-typer`, import the
+> entity class from that service's namespace so the name matches. This is a
+> **runtime** requirement: TypeScript cannot verify it, because `cds.connect.to()`
+> returns a generic `Service` whose type does not enumerate its entities.
+
+Pass the model-qualified class (`bookshop.Books`) to bypass service hooks, or the
+service-qualified class (`BookshopService.Books`) together with the service instance
+to route through them.
 
 ## Typed Query Options
 
