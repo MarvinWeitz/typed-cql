@@ -17,7 +17,8 @@
  * const count = await repo.count({ status: 'open' });
  * await repo.insert({ title: 'Moby Dick', stock: 10 });
  * await repo.update({ ID: 42 }, { stock: 5 });
- * await repo.delete({ ID: 42 });
+ * await repo.delete({ stock: 0 });
+ * await repo.deleteByPK(42);
  * ```
  *
  * CAP global statements (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `UPSERT`) are used as ambient
@@ -42,7 +43,7 @@ import type {
   UpdateData,
   ValidateExpandInput,
   WhereClause,
-  WriteResult,
+  InsertResult,
 } from './types';
 
 /** Minimal shape required for the plural entity class argument. */
@@ -85,8 +86,8 @@ export class TypedCQL<TSingular> {
    * - Pass `columns` to narrow to `Pick<TSingular, K>[]`.
    * - Pass `expand` to inline associations and get `PickAssociations<TSingular, Config>[]`.
    *
-   * Mirrors the CAP runtime default: no more than 1000 rows are returned unless
-   * `limit` is set explicitly. Pass `limit: Infinity` to remove the cap.
+   * No default limit is applied — the query defers to CAP. Pass `limit` to cap
+   * the number of rows returned.
    *
    * @example
    * await repo.get()
@@ -97,36 +98,33 @@ export class TypedCQL<TSingular> {
   async get<const TExpand extends ExpandInput>(options: SelectOptions<TSingular> & { expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>> }): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>>[]>;
   async get(options?: SelectOptions<TSingular>): Promise<TSingular[]>;
   async get(options: SelectOptions<TSingular> & { expand?: ExpandInput } = {}): Promise<unknown[]> {
-    const defaultLimit: number = cds.env.query?.limit?.max ?? 1000;
     const { expand, ...rest } = options;
-    const resolved: SelectOptions<TSingular> = { limit: defaultLimit, ...rest };
-    if (resolved.limit === Infinity) delete resolved.limit;
-    return this._run(this._buildSelectQuery(resolved, expand));
+    return this._run(this._buildSelectQuery(rest, expand));
   }
 
   /**
-   * Returns the first row matching the given options, or `null` if none found.
+   * Returns the first row matching the given options, or `undefined` if none found.
    *
-   * - Omit `columns` and `expand` to get `TSingular | null`.
-   * - Pass `columns` to narrow to `Pick<TSingular, K> | null`.
-   * - Pass `expand` to inline associations and get `PickAssociations<…> | null`.
+   * - Omit `columns` and `expand` to get `TSingular | undefined`.
+   * - Pass `columns` to narrow to `Pick<TSingular, K> | undefined`.
+   * - Pass `expand` to inline associations and get `PickAssociations<…> | undefined`.
    *
    * @example
    * await repo.getOne({ where: { ID: 42 } })
    * await repo.getOne({ columns: ['ID', 'title'] })
    * await repo.getOne({ expand: [{ ref: ['author'], expand: ['*'] }] })
    */
-  async getOne<K extends DotPath<TSingular>>(options: SelectOptions<TSingular, K> & { columns: K[] }): Promise<FlattenDotPaths<TSingular, K> | null>;
-  async getOne<const TExpand extends ExpandInput>(options: SelectOptions<TSingular> & { expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>> }): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>> | null>;
-  async getOne(options?: SelectOptions<TSingular>): Promise<TSingular | null>;
+  async getOne<K extends DotPath<TSingular>>(options: SelectOptions<TSingular, K> & { columns: K[] }): Promise<FlattenDotPaths<TSingular, K> | undefined>;
+  async getOne<const TExpand extends ExpandInput>(options: SelectOptions<TSingular> & { expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>> }): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>> | undefined>;
+  async getOne(options?: SelectOptions<TSingular>): Promise<TSingular | undefined>;
   async getOne(options: SelectOptions<TSingular> & { expand?: ExpandInput } = {}): Promise<unknown> {
     const { expand, ...rest } = options;
     const rows = await this._run<unknown[]>(this._buildSelectQuery({ ...rest, limit: 1 }, expand));
-    return rows[0] ?? null;
+    return rows[0];
   }
 
   /**
-   * Returns the row with the given primary key, or `null` if not found.
+   * Returns the row with the given primary key, or `undefined` if not found.
    *
    * Pass `expand` to inline associations on the returned row.
    *
@@ -134,12 +132,13 @@ export class TypedCQL<TSingular> {
    * await repo.getByPK(42)
    * await repo.getByPK(42, [{ ref: ['author'], expand: ['*'] }])
    */
-  async getByPK<const TExpand extends ExpandInput>(pk: PK, expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>>): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>> | null>;
-  async getByPK(pk: PK): Promise<TSingular | null>;
+  async getByPK<const TExpand extends ExpandInput>(pk: PK, expand: TExpand & ValidateExpandInput<TSingular, MutableDeep<TExpand>>): Promise<PickAssociations<TSingular, ExpandInputToPickConfig<TSingular, MutableDeep<TExpand>>> | undefined>;
+  async getByPK(pk: PK): Promise<TSingular | undefined>;
   async getByPK(pk: PK, expand?: ExpandInput): Promise<unknown> {
-    if (!expand) return this._run(SELECT.from(this.entityName, pk));
-    const expandColumns = Array.isArray(expand) ? expand : [expand];
-    return this._run(SELECT.from(this.entityName, pk).columns('*', ...(expandColumns as column_expr[])));
+    const query = expand
+      ? SELECT.from(this.entityName, pk).columns('*', ...((Array.isArray(expand) ? expand : [expand]) as column_expr[]))
+      : SELECT.from(this.entityName, pk);
+    return this._run(query);
   }
 
   /**
@@ -159,7 +158,8 @@ export class TypedCQL<TSingular> {
    * Returns rows matching any of the given `where` branches (OR logic).
    * An optional `baseWhere` is ANDed into every branch.
    *
-   * Returns an empty array when `branches` is empty.
+   * With no branches, falls back to `baseWhere` alone (or all rows when
+   * `baseWhere` is omitted too).
    *
    * @example
    * const rows = await repo.getOr({
@@ -169,12 +169,13 @@ export class TypedCQL<TSingular> {
    */
   async getOr(options: OrWhereOptions<TSingular>): Promise<TSingular[]> {
     const { branches, baseWhere = {} } = options;
-    if (branches.length === 0) return [];
+    const predicate = branches.length === 0
+      ? baseWhere
+      : this._buildOrPredicate(branches, baseWhere);
 
-    const predicate = this._buildOrPredicate(branches, baseWhere);
-    if (!predicate) return [];
-
-    return this._run(SELECT.from(this.entityName).where(predicate));
+    let query = SELECT.from(this.entityName);
+    if (predicate && Object.keys(predicate).length) query = query.where(predicate);
+    return this._run(query);
   }
 
   // ---------------------------------------------------------------------------
@@ -184,31 +185,39 @@ export class TypedCQL<TSingular> {
   /**
    * Inserts one or more rows by entries (deeply nested records).
    *
-   * Returns the inserted rows when the runtime provides them; otherwise an empty array.
+   * Returns CAP's `InsertResult` — iterable over the inserted rows' keys, with
+   * `.affectedRows` and `.results`.
+   *
+   * An empty array short-circuits to an empty `InsertResult` (`affectedRows: 0`)
+   * without a database round-trip: CAP's own empty insert returns a non-iterable
+   * result that misreports `affectedRows: 1`, which would violate the iterable
+   * contract of {@link InsertResult}.
    *
    * @example
-   * await repo.insert({ title: 'Moby Dick' });
+   * const res = await repo.insert({ title: 'Moby Dick' });
+   * res.affectedRows; // 1
+   * [...res];         // [{ ID: … }]
    * await repo.insert([{ title: 'Dune' }, { title: 'Foundation' }]);
    */
-  async insert(data: Partial<TSingular> | Partial<TSingular>[]): Promise<WriteResult<TSingular>>;
+  async insert(data: Partial<TSingular> | Partial<TSingular>[]): Promise<InsertResult<TSingular>>;
   /**
    * Inserts rows using explicit columns and a single value row.
    *
    * @example
    * await repo.insert(['ID', 'title'], [1, 'Dune']);
    */
-  async insert(columns: string[], values: ScalarValue[]): Promise<WriteResult<TSingular>>;
+  async insert(columns: string[], values: ScalarValue[]): Promise<InsertResult<TSingular>>;
   /**
    * Inserts rows using explicit columns and multiple value rows.
    *
    * @example
    * await repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
    */
-  async insert(columns: string[], rows: ScalarValue[][]): Promise<WriteResult<TSingular>>;
+  async insert(columns: string[], rows: ScalarValue[][]): Promise<InsertResult<TSingular>>;
   async insert(
     dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
-  ): Promise<WriteResult<TSingular>> {
+  ): Promise<InsertResult<TSingular>> {
     let query: INSERT<Partial<TSingular>>;
     if (valuesOrRows !== undefined) {
       const q = INSERT.into(this.entityName).columns(...(dataOrColumns as string[]));
@@ -216,42 +225,44 @@ export class TypedCQL<TSingular> {
         ? q.rows(...(valuesOrRows as ScalarValue[][]))
         : q.values(...(valuesOrRows as ScalarValue[]));
     } else {
-      if (Array.isArray(dataOrColumns) && dataOrColumns.length === 0) return [];
+      // CAP's empty insert (`INSERT.entries([])`) writes nothing but returns a
+      // non-iterable result misreporting `affectedRows: 1`. Short-circuit to a
+      // clean, iterable empty InsertResult instead.
+      if (Array.isArray(dataOrColumns) && dataOrColumns.length === 0) {
+        return Object.assign([] as Partial<TSingular>[], { affectedRows: 0, results: [] as Partial<TSingular>[] });
+      }
       query = INSERT.into(this.entityName).entries(dataOrColumns as Partial<TSingular> | Partial<TSingular>[]);
     }
-    const result = await this._run(query);
-    try {
-      return [...result];
-    } catch {
-      return [];
-    }
+    return this._run<InsertResult<TSingular>>(query);
   }
 
   /**
    * Upserts one or more rows by entries (insert or update based on primary key).
    *
+   * Returns the number of affected rows, as reported by CAP.
+   *
    * @example
    * await repo.upsert([{ ID: 1, title: 'Updated' }]);
    */
-  async upsert(data: Partial<TSingular> | Partial<TSingular>[]): Promise<void>;
+  async upsert(data: Partial<TSingular> | Partial<TSingular>[]): Promise<number>;
   /**
    * Upserts rows using explicit columns and a single value row.
    *
    * @example
    * await repo.upsert(['ID', 'title'], [1, 'Dune']);
    */
-  async upsert(columns: string[], values: ScalarValue[]): Promise<void>;
+  async upsert(columns: string[], values: ScalarValue[]): Promise<number>;
   /**
    * Upserts rows using explicit columns and multiple value rows.
    *
    * @example
    * await repo.upsert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
    */
-  async upsert(columns: string[], rows: ScalarValue[][]): Promise<void>;
+  async upsert(columns: string[], rows: ScalarValue[][]): Promise<number>;
   async upsert(
     dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
-  ): Promise<void> {
+  ): Promise<number> {
     let query: UPSERT<Partial<TSingular>>;
     if (valuesOrRows !== undefined) {
       const q = UPSERT.into(this.entityName).columns(...(dataOrColumns as string[]));
@@ -261,34 +272,46 @@ export class TypedCQL<TSingular> {
       const entries = Array.isArray(dataOrColumns) ? dataOrColumns : [dataOrColumns];
       query = UPSERT.into(this.entityName).entries(entries as Partial<TSingular>[]);
     }
-    await this._run(query);
+    return this._run<number>(query);
   }
 
   /**
    * Updates rows matching `where` with the given `data`.
    * Values may be plain assignments or QBE operator expressions like `{ '-=': 1 }`.
    *
+   * Returns the number of updated rows, as reported by CAP.
+   *
    * @example
    * await repo.update({ ID: 42 }, { stock: 0 });
    * await repo.update({ ID: 42 }, { stock: { '-=': 1 } });
    */
-  async update(where: WhereClause<TSingular>, data: UpdateData<TSingular>): Promise<void> {
-    await this._run(UPDATE(this.entityName).set(data).where(where));
+  async update(where: WhereClause<TSingular>, data: UpdateData<TSingular>): Promise<number> {
+    return this._run<number>(UPDATE(this.entityName).set(data).where(where));
   }
 
   /**
-   * Deletes rows matching a where clause or a primary key.
+   * Deletes rows matching a where clause. Returns the number of deleted rows.
+   *
+   * To delete by primary key (CAP's keyed `DELETE`), use {@link deleteByPK}.
    *
    * @example
-   * await repo.delete({ ID: 42 });
-   * await repo.delete(42);
+   * await repo.delete({ author_ID: 3 });
    */
-  async delete(where: WhereClause<TSingular> | PK): Promise<void> {
-    if (typeof where === 'object' && !Array.isArray(where)) {
-      await this._run(DELETE.from(this.entityName).where(where));
-    } else {
-      await this._run(DELETE.from(this.entityName, where));
-    }
+  async delete(where: WhereClause<TSingular>): Promise<number> {
+    return this._run<number>(DELETE.from(this.entityName).where(where));
+  }
+
+  /**
+   * Deletes the row addressed by the given primary key via CAP's keyed
+   * `DELETE.from(entity, pk)`. Accepts a scalar key or a composite-key object.
+   * Returns the number of deleted rows.
+   *
+   * @example
+   * await repo.deleteByPK(42);
+   * await repo.deleteByPK({ book_ID: 1, locale: 'en' });
+   */
+  async deleteByPK(pk: PK): Promise<number> {
+    return this._run<number>(DELETE.from(this.entityName, pk));
   }
 
   // ---------------------------------------------------------------------------

@@ -167,8 +167,18 @@ export type OrWhereOptions<T> = {
   baseWhere?: WhereClause<T>;
 };
 
-/** Shape returned by INSERT operations. The runtime may not always populate it. */
-export type WriteResult<T> = Partial<T>[];
+/**
+ * The value CAP resolves an `INSERT` to at runtime. It is iterable over the
+ * inserted rows' keys and carries the affected-row count plus the raw results.
+ *
+ * `@cap-js/cds-types` does not currently export a type for CAP's `InsertResult`,
+ * so this mirrors its observed runtime shape. It is a hand-maintained facade: if
+ * CAP changes that shape, this type will not automatically reflect it.
+ */
+export interface InsertResult<T> extends Iterable<Partial<T>> {
+  readonly affectedRows: number;
+  readonly results: Partial<T>[];
+}
 
 /**
  * Scalar primitive values usable in column/value INSERT forms.

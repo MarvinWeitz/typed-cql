@@ -29,12 +29,18 @@ const dune = await books.getOne({ where: { title: 'Dune' } });
 // Write
 await books.insert({ ID: 10, title: 'Children of Dune', stock: 7 });
 await books.update({ ID: 10 }, { stock: 5 });
-await books.delete(10);
+await books.deleteByPK(10);            // keyed delete
+await books.delete({ stock: 0 });     // where-clause delete
 ```
 
 By default queries run against `cds.db` (direct database access). To route them
 through a service — so its handlers and auth apply — pass the service as the
 second constructor argument. See [Routing through a Service](#routing-through-a-service).
+
+`typed-cql` is a thin, un-opinionated wrapper: it returns whatever CAP returns
+unchanged. `get` applies no default limit (pass `limit` to cap the result set),
+and single-row reads (`getOne`, `getByPK`) resolve to `undefined` — not `null` —
+when no row matches, mirroring `cds.db.run(SELECT …)`.
 
 ## Routing through a Service
 
@@ -149,7 +155,7 @@ await books.get({
 | `expand` | `ExpandStatement[]` | Eagerly load associations — narrows return type to `PickAssociations<T, Shape>` |
 | `having` | `WhereClause<T>` | Filter on aggregated groups, used with `groupBy` |
 | `orderBy` | `string \| string[]` | Sort columns, append `' desc'` for descending |
-| `limit` | `number` | Max rows to return (default: 1000) |
+| `limit` | `number` | Max rows to return (no default — defers to CAP) |
 | `skip` | `number` | Rows to skip for pagination (requires `limit`) |
 | `search` | `string \| string[]` | Full-text search across all searchable columns |
 | `groupBy` | `string \| string[]` | Group rows by one or more columns |
@@ -175,6 +181,31 @@ await books.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
 await books.update({ ID: 1 }, { stock: { '-=': 1 } }); // decrement
 // Supported: '+=', '-=', '*=', '/=', '%='
 ```
+
+`update`, `delete`, and `upsert` return the number of affected rows (CAP's raw
+result), so you can assert on it — e.g. optimistic concurrency:
+
+```typescript
+const affected = await books.update({ ID: 1 }, { stock: 0 });
+if (affected === 0) throw new Error('Book 1 no longer exists');
+
+await books.delete({ author_ID: 3 });   // where-clause delete → number of deleted rows
+await books.deleteByPK(1);              // keyed DELETE.from(entity, pk)
+await books.deleteByPK({ book_ID: 1, locale: 'en' }); // composite key
+```
+
+`insert` returns CAP's `InsertResult` unchanged — iterable over the inserted
+rows' keys, with `.affectedRows` and `.results`:
+
+```typescript
+const res = await books.insert([{ ID: 1, title: 'Dune' }, { ID: 2, title: 'Foundation' }]);
+res.affectedRows; // 2
+[...res];         // [{ ID: 1 }, { ID: 2 }]
+```
+
+`insert([])` short-circuits to an empty `InsertResult` (`affectedRows: 0`) without
+a database round-trip. This is the one intentional deviation from raw CAP, whose
+empty insert returns a non-iterable result that misreports `affectedRows: 1`.
 
 ## OR Queries
 

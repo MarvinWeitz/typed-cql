@@ -9,7 +9,7 @@ import { describe, it } from 'vitest';
 import { expectTypeOf } from 'expect-type';
 import { Author, Book, Books } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
-import type { PK, WhereClause, SelectOptions, OrWhereOptions, WriteResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, InlineStatement, UpdateData, ScalarValue } from '../types';
+import type { PK, WhereClause, SelectOptions, OrWhereOptions, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, InlineStatement, UpdateData, ScalarValue } from '../types';
 
 type PluralClass<T> = new (...args: unknown[]) => T[];
 
@@ -32,26 +32,26 @@ describe('return types', () => {
     expectTypeOf(repo.get({ columns: ['ID', 'author.name'] })).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'ID' | 'author.name'>[]>();
   });
 
-  it('getOne returns Book | null', () => {
-    expectTypeOf(repo.getOne()).resolves.toEqualTypeOf<Book | null>();
+  it('getOne returns Book | undefined', () => {
+    expectTypeOf(repo.getOne()).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getOne with scalar columns returns FlattenDotPaths | null', () => {
-    expectTypeOf(repo.getOne({ columns: ['ID', 'stock'] })).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'ID' | 'stock'> | null>();
+  it('getOne with scalar columns returns FlattenDotPaths | undefined', () => {
+    expectTypeOf(repo.getOne({ columns: ['ID', 'stock'] })).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'ID' | 'stock'> | undefined>();
   });
 
   it('getOne with dot-path column returns flattened key in result', () => {
-    expectTypeOf(repo.getOne({ columns: ['author.name'] })).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'author.name'> | null>();
+    expectTypeOf(repo.getOne({ columns: ['author.name'] })).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'author.name'> | undefined>();
   });
 
-  it('getByPK returns Book | null', () => {
-    expectTypeOf(repo.getByPK(1)).resolves.toEqualTypeOf<Book | null>();
+  it('getByPK returns Book | undefined', () => {
+    expectTypeOf(repo.getByPK(1)).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getByPK with expand returns PickAssociations | null', () => {
+  it('getByPK with expand returns PickAssociations | undefined', () => {
     expectTypeOf(
       repo.getByPK(1, [{ ref: ['author'], expand: ['*'] }])
-    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: true }> | null>();
+    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: true }> | undefined>();
   });
 
   it('get with expand returns PickAssociations[]', () => {
@@ -60,10 +60,10 @@ describe('return types', () => {
     ).resolves.toEqualTypeOf<PickAssociations<Book, { author: true }>[]>();
   });
 
-  it('getOne with expand returns PickAssociations | null', () => {
+  it('getOne with expand returns PickAssociations | undefined', () => {
     expectTypeOf(
       repo.getOne({ expand: [{ ref: ['author'], expand: ['*'] }] })
-    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: true }> | null>();
+    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: true }> | undefined>();
   });
 
   it('PickAssociations keeps scalars and replaces association with WithoutAssociations<Author>', () => {
@@ -80,13 +80,13 @@ describe('return types', () => {
   it('nested expand: getOne with book→author→books returns correct shape', () => {
     expectTypeOf(
       repo.getOne({ expand: [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }] })
-    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: { books: true } }> | null>();
+    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: { books: true } }> | undefined>();
   });
 
   it('nested expand: getByPK with book→author→books returns correct shape', () => {
     expectTypeOf(
       repo.getByPK(1, [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }])
-    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: { books: true } }> | null>();
+    ).resolves.toEqualTypeOf<PickAssociations<Book, { author: { books: true } }> | undefined>();
   });
 
   it('nested expand: author.books is an array of WithoutAssociations<Book>', () => {
@@ -121,24 +121,24 @@ describe('return types', () => {
     expectTypeOf(repo.get({ forUpdate: true })).resolves.toEqualTypeOf<Book[]>();
   });
 
-  it('getOne with distinct returns Book | null', () => {
-    expectTypeOf(repo.getOne({ distinct: true })).resolves.toEqualTypeOf<Book | null>();
+  it('getOne with distinct returns Book | undefined', () => {
+    expectTypeOf(repo.getOne({ distinct: true })).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getOne with localized returns Book | null', () => {
-    expectTypeOf(repo.getOne({ localized: true })).resolves.toEqualTypeOf<Book | null>();
+  it('getOne with localized returns Book | undefined', () => {
+    expectTypeOf(repo.getOne({ localized: true })).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getOne with forUpdate returns Book | null', () => {
-    expectTypeOf(repo.getOne({ forUpdate: { wait: 5 } })).resolves.toEqualTypeOf<Book | null>();
+  it('getOne with forUpdate returns Book | undefined', () => {
+    expectTypeOf(repo.getOne({ forUpdate: { wait: 5 } })).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getByPK with string PK returns Book | null', () => {
-    expectTypeOf(repo.getByPK('key')).resolves.toEqualTypeOf<Book | null>();
+  it('getByPK with string PK returns Book | undefined', () => {
+    expectTypeOf(repo.getByPK('key')).resolves.toEqualTypeOf<Book | undefined>();
   });
 
-  it('getByPK with composite key object returns Book | null', () => {
-    expectTypeOf(repo.getByPK({ ID: 1, locale: 'en' })).resolves.toEqualTypeOf<Book | null>();
+  it('getByPK with composite key object returns Book | undefined', () => {
+    expectTypeOf(repo.getByPK({ ID: 1, locale: 'en' })).resolves.toEqualTypeOf<Book | undefined>();
   });
 
   it('count returns number', () => {
@@ -153,52 +153,52 @@ describe('return types', () => {
     expectTypeOf(repo.getOr({ branches: [] })).resolves.toEqualTypeOf<Book[]>();
   });
 
-  it('insert with entries returns Partial<Book>[]', () => {
-    expectTypeOf(repo.insert({ title: 'Dune' })).resolves.toEqualTypeOf<Partial<Book>[]>();
+  it('insert with entries returns InsertResult<Book>', () => {
+    expectTypeOf(repo.insert({ title: 'Dune' })).resolves.toEqualTypeOf<InsertResult<Book>>();
   });
 
-  it('insert with columns+values returns Partial<Book>[]', () => {
-    expectTypeOf(repo.insert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<Partial<Book>[]>();
+  it('insert with columns+values returns InsertResult<Book>', () => {
+    expectTypeOf(repo.insert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<InsertResult<Book>>();
   });
 
-  it('insert with columns+rows returns Partial<Book>[]', () => {
-    expectTypeOf(repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<Partial<Book>[]>();
+  it('insert with columns+rows returns InsertResult<Book>', () => {
+    expectTypeOf(repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<InsertResult<Book>>();
   });
 
-  it('upsert with entries returns void', () => {
-    expectTypeOf(repo.upsert({ title: 'Dune' })).resolves.toEqualTypeOf<void>();
+  it('upsert with entries returns number', () => {
+    expectTypeOf(repo.upsert({ title: 'Dune' })).resolves.toEqualTypeOf<number>();
   });
 
-  it('upsert with columns+values returns void', () => {
-    expectTypeOf(repo.upsert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<void>();
+  it('upsert with columns+values returns number', () => {
+    expectTypeOf(repo.upsert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<number>();
   });
 
-  it('upsert with columns+rows returns void', () => {
-    expectTypeOf(repo.upsert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<void>();
+  it('upsert with columns+rows returns number', () => {
+    expectTypeOf(repo.upsert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<number>();
   });
 
-  it('update with plain data returns void', () => {
-    expectTypeOf(repo.update({ ID: 1 }, { stock: 5 })).resolves.toEqualTypeOf<void>();
+  it('update with plain data returns number', () => {
+    expectTypeOf(repo.update({ ID: 1 }, { stock: 5 })).resolves.toEqualTypeOf<number>();
   });
 
-  it('update with QBE expression returns void', () => {
-    expectTypeOf(repo.update({ ID: 1 }, { stock: { '-=': 1 } })).resolves.toEqualTypeOf<void>();
+  it('update with QBE expression returns number', () => {
+    expectTypeOf(repo.update({ ID: 1 }, { stock: { '-=': 1 } })).resolves.toEqualTypeOf<number>();
   });
 
-  it('delete with where clause returns void', () => {
-    expectTypeOf(repo.delete({ ID: 1 })).resolves.toEqualTypeOf<void>();
+  it('delete with where clause returns number', () => {
+    expectTypeOf(repo.delete({ ID: 1 })).resolves.toEqualTypeOf<number>();
   });
 
-  it('delete with PK returns void', () => {
-    expectTypeOf(repo.delete(1)).resolves.toEqualTypeOf<void>();
+  it('deleteByPK with number returns number', () => {
+    expectTypeOf(repo.deleteByPK(1)).resolves.toEqualTypeOf<number>();
   });
 
-  it('delete with string PK returns void', () => {
-    expectTypeOf(repo.delete('key')).resolves.toEqualTypeOf<void>();
+  it('deleteByPK with string returns number', () => {
+    expectTypeOf(repo.deleteByPK('key')).resolves.toEqualTypeOf<number>();
   });
 
-  it('delete with composite key object returns void', () => {
-    expectTypeOf(repo.delete({ ID: 1, locale: 'en' })).resolves.toEqualTypeOf<void>();
+  it('deleteByPK with composite key object returns number', () => {
+    expectTypeOf(repo.deleteByPK({ ID: 1, locale: 'en' })).resolves.toEqualTypeOf<number>();
   });
 });
 
@@ -382,12 +382,13 @@ describe('FlattenDotPaths<Book>', () => {
 });
 
 // ---------------------------------------------------------------------------
-// WriteResult shape
+// InsertResult shape
 // ---------------------------------------------------------------------------
 
-describe('WriteResult<Book>', () => {
-  it('is an array of Partial<Book>', () => {
-    expectTypeOf<WriteResult<Book>>().toEqualTypeOf<Partial<Book>[]>();
+describe('InsertResult<Book>', () => {
+  it('is iterable over Partial<Book> with affectedRows and results', () => {
+    expectTypeOf<InsertResult<Book>['affectedRows']>().toEqualTypeOf<number>();
+    expectTypeOf<InsertResult<Book>['results']>().toEqualTypeOf<Partial<Book>[]>();
   });
 });
 

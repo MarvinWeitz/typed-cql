@@ -147,8 +147,8 @@ describe('getOne', () => {
     expect(result?.stock).toBe(10);
   });
 
-  it('returns null when nothing matches', async () => {
-    expect(await books().getOne({ where: { title: 'Non-existent' } })).toBeNull();
+  it('returns undefined when nothing matches', async () => {
+    expect(await books().getOne({ where: { title: 'Non-existent' } })).toBeUndefined();
   });
 
   it('returns exactly one row even when multiple match', async () => {
@@ -227,12 +227,12 @@ describe('expand', () => {
     expect((result as any)?.author?.name).toBe('Frank Herbert');
   });
 
-  it('getOne with expand returns null when nothing matches', async () => {
+  it('getOne with expand returns undefined when nothing matches', async () => {
     const result = await books().getOne({
       where: { ID: 999 },
       expand: [{ ref: ['author'], expand: ['*'] }],
     });
-    expect(result).toBeNull();
+    expect(result).toBeUndefined();
   });
 
   it('nested expand: book → author → author.books', async () => {
@@ -331,8 +331,8 @@ describe('search', () => {
     expect(result?.title).toBe('Foundation');
   });
 
-  it('getOne with search returns null when nothing matches', async () => {
-    expect(await books().getOne({ search: 'zzznomatch' })).toBeNull();
+  it('getOne with search returns undefined when nothing matches', async () => {
+    expect(await books().getOne({ search: 'zzznomatch' })).toBeUndefined();
   });
 
   // Multi-term search ORs the terms — SQLite adapter only supports a single
@@ -378,7 +378,7 @@ describe('distinct', () => {
 
   it('getOne with distinct returns a single row', async () => {
     const result = await books().getOne({ distinct: true, columns: ['genre_ID'] });
-    expect(result).not.toBeNull();
+    expect(result).not.toBeUndefined();
   });
 });
 
@@ -554,8 +554,14 @@ describe('count', () => {
 // ---------------------------------------------------------------------------
 
 describe('getOr', () => {
-  it('returns empty array when branches is empty', async () => {
-    expect(await books().getOr({ branches: [] })).toEqual([]);
+  it('returns all rows when branches and baseWhere are empty', async () => {
+    expect(await books().getOr({ branches: [] })).toHaveLength(4);
+  });
+
+  it('applies baseWhere alone when branches is empty', async () => {
+    const result = await books().getOr({ branches: [], baseWhere: { author_ID: 1 } });
+    expect(result).toHaveLength(2);
+    expect(result.every(b => b.author_ID === 1)).toBe(true);
   });
 
   it('returns rows matching any branch', async () => {
@@ -610,6 +616,22 @@ describe('insert', () => {
     );
     expect(await books().count()).toBe(6);
   });
+
+  it('returns CAP\'s InsertResult with affectedRows and inserted keys', async () => {
+    const result = await books().insert([
+      { ID: 11, title: 'God Emperor of Dune', stock: 4, author_ID: 1, genre_ID: 2 },
+      { ID: 12, title: 'Heretics of Dune', stock: 2, author_ID: 1, genre_ID: 2 },
+    ]);
+    expect(result.affectedRows).toBe(2);
+    expect([...result]).toEqual([{ ID: 11 }, { ID: 12 }]);
+  });
+
+  it('short-circuits an empty array to an empty InsertResult', async () => {
+    const result = await books().insert([]);
+    expect(result.affectedRows).toBe(0);
+    expect([...result]).toEqual([]);
+    expect(await books().count()).toBe(4);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -649,6 +671,14 @@ describe('upsert', () => {
     expect((await books().getByPK(1))?.stock).toBe(50);
     expect((await books().getByPK(30))?.title).toBe('New Book');
   });
+
+  it('returns the number of affected rows', async () => {
+    const affected = await books().upsert([
+      { ID: 1, title: 'Dune', stock: 50, author_ID: 1, genre_ID: 2 },
+      { ID: 30, title: 'New Book', stock: 1, author_ID: 2, genre_ID: 2 },
+    ]);
+    expect(affected).toBe(2);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -677,6 +707,11 @@ describe('update', () => {
     await books().update({ ID: 1 }, { stock: { '+=': 5 } });
     expect((await books().getByPK(1))?.stock).toBe(before + 5);
   });
+
+  it('returns the number of updated rows', async () => {
+    expect(await books().update({ author_ID: 1 }, { stock: 0 })).toBe(2);
+    expect(await books().update({ ID: 999 }, { stock: 0 })).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -691,14 +726,14 @@ describe('delete', () => {
   });
 
   it('deletes by numeric primary key', async () => {
-    await books().delete(1);
+    await books().deleteByPK(1);
     expect(await books().getByPK(1)).toBeUndefined();
     expect(await books().count()).toBe(3);
   });
 
   it('deletes by string primary key', async () => {
     await authors().insert({ ID: 10, name: 'Test Author' });
-    await authors().delete(10);
+    await authors().deleteByPK(10);
     expect(await authors().getByPK(10)).toBeUndefined();
   });
 
@@ -714,10 +749,15 @@ describe('delete', () => {
     expect(await chapters().count({ book_ID: 2 })).toBe(1);
   });
 
-  it('deletes by composite key object', async () => {
-    await bookTranslations().delete({ book_ID: 1, locale: 'en' });
+  it('deletes by composite primary key object', async () => {
+    await bookTranslations().deleteByPK({ book_ID: 1, locale: 'en' });
     expect(await bookTranslations().getByPK({ book_ID: 1, locale: 'en' })).toBeUndefined();
     expect(await bookTranslations().count({ book_ID: 1 })).toBe(1);
+  });
+
+  it('returns the number of deleted rows', async () => {
+    expect(await books().delete({ author_ID: 1 })).toBe(2);
+    expect(await books().deleteByPK(999)).toBe(0);
   });
 });
 

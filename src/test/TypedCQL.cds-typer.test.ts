@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Authors, Book, Books, Chapters, Genres } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
-import { queries, mockCdsDb, mockCdsEnv } from './setup';
+import { queries, mockCdsDb } from './setup';
 
 type PluralClass<T> = new (...args: unknown[]) => T[];
 
@@ -87,7 +87,7 @@ describe('queryApi dispatch', () => {
   it('routes deletes through the provided queryApi', async () => {
     const fakeApi = { run: vi.fn().mockResolvedValue(undefined) };
     const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
-    await repo.delete(1);
+    await repo.deleteByPK(1);
     expect(fakeApi.run).toHaveBeenCalledTimes(1);
     expect(mockCdsDb.run).not.toHaveBeenCalled();
   });
@@ -102,49 +102,40 @@ describe('queryApi dispatch', () => {
 
 
 // ---------------------------------------------------------------------------
-// get — default limit behaviour
+// get — limit behaviour (defers to CAP; no default limit)
 // ---------------------------------------------------------------------------
 
-describe('get default limit', () => {
-  it('applies cds.env max limit (1000) when no limit is provided', async () => {
+describe('get limit behaviour', () => {
+  it('does not apply a limit when none is provided (defers to CAP)', async () => {
     mockCdsDb.run.mockResolvedValue([]);
     const limitSpy = vi.spyOn(queries.selectQuery, 'limit' as never);
     await makeBookRepo().get();
-    expect(limitSpy).toHaveBeenCalledWith(1000, undefined);
+    expect(limitSpy).not.toHaveBeenCalled();
   });
 
-  it('reads a custom max from cds.env.query.limit.max', async () => {
-    mockCdsDb.run.mockResolvedValue([]);
-    mockCdsEnv.query = { limit: { max: 500 } };
-    const limitSpy = vi.spyOn(queries.selectQuery, 'limit' as never);
-    await makeBookRepo().get();
-    mockCdsEnv.query = undefined;
-    expect(limitSpy).toHaveBeenCalledWith(500, undefined);
-  });
-
-  it('uses the caller-supplied limit instead of the default', async () => {
+  it('applies the caller-supplied limit', async () => {
     mockCdsDb.run.mockResolvedValue([]);
     const limitSpy = vi.spyOn(queries.selectQuery, 'limit' as never);
     await makeBookRepo().get({ limit: 10 });
     expect(limitSpy).toHaveBeenCalledWith(10, undefined);
   });
 
-  it('omits the limit clause when limit is Infinity', async () => {
+  it('applies the caller-supplied limit together with skip', async () => {
     mockCdsDb.run.mockResolvedValue([]);
     const limitSpy = vi.spyOn(queries.selectQuery, 'limit' as never);
-    await makeBookRepo().get({ limit: Infinity });
-    expect(limitSpy).not.toHaveBeenCalled();
+    await makeBookRepo().get({ limit: 10, skip: 5 });
+    expect(limitSpy).toHaveBeenCalledWith(10, 5);
   });
 });
 
 // ---------------------------------------------------------------------------
-// getOne — pins the exact null return, not just falsy.
+// getOne — pins the exact undefined return, not just falsy.
 // ---------------------------------------------------------------------------
 
 describe('getOne', () => {
-  it('returns null (not undefined) when no row matches', async () => {
+  it('returns undefined when no row matches', async () => {
     mockCdsDb.run.mockResolvedValue([]);
-    expect(await makeBookRepo().getOne({ where: { ID: 99 } })).toBeNull();
+    expect(await makeBookRepo().getOne({ where: { ID: 99 } })).toBeUndefined();
   });
 });
 
@@ -153,14 +144,16 @@ describe('getOne', () => {
 // ---------------------------------------------------------------------------
 
 describe('insert', () => {
-  it('returns [] immediately for an empty array without hitting the db', async () => {
+  it('short-circuits an empty array without hitting the db', async () => {
     const result = await makeBookRepo().insert([]);
-    expect(result).toEqual([]);
+    expect(result.affectedRows).toBe(0);
+    expect([...result]).toEqual([]);
     expect(mockCdsDb.run).not.toHaveBeenCalled();
   });
 
-  it('returns [] when the db result is not iterable', async () => {
-    mockCdsDb.run.mockResolvedValue(42);
-    expect(await makeBookRepo().insert({ ID: 1 })).toEqual([]);
+  it('returns the runtime InsertResult unchanged', async () => {
+    const fake = Object.assign([{ ID: 1 }], { affectedRows: 1, results: [{ ID: 1 }] });
+    mockCdsDb.run.mockResolvedValue(fake);
+    expect(await makeBookRepo().insert({ ID: 1 })).toBe(fake);
   });
 });
