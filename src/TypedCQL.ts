@@ -3,12 +3,13 @@
  *
  * Usage:
  * ```ts
- * // Direct DB access — use the model namespace-qualified class:
+ * // Direct DB access (default) — queries run through `cds.db`:
  * const repo = new TypedCQL<Book>(Books);
  *
- * // Route through a service (hooks fire, auth applies) — use a class whose
- * // name is already service-qualified, e.g. generated from a service entity:
- * const repo = new TypedCQL<Book>(BookshopServiceBooks);
+ * // Route through a service so its handlers (before/on/after) and auth apply —
+ * // pass any QueryAPI (a Service, Transaction, or cds.db) as the second argument:
+ * const srv  = await cds.connect.to('BookshopService');
+ * const repo = new TypedCQL<Book>(Books, srv);
  *
  * const all   = await repo.get();
  * const one   = await repo.getOne({ where: { ID: 42 } });
@@ -26,7 +27,7 @@
  *   TypeScript infers this from the plural class passed to the constructor.
  */
 
-import cds from '@sap/cds';
+import cds, { type QueryAPI } from '@sap/cds';
 import type {
   DotPath,
   ExpandInput,
@@ -53,14 +54,24 @@ export class TypedCQL<TSingular> {
   protected readonly entityName: string;
 
   /**
+   * The {@link QueryAPI} queries are dispatched to (its `.run()` method).
+   * When omitted, queries run against `cds.db` (direct DB access).
+   */
+  protected readonly queryApi?: QueryAPI;
+
+  /**
    * @param entityClass - The cds-typer-generated plural class (e.g. `Books`).
    *   Its `.name` is used as the CAP entity identifier for all queries.
-   *   Pass a model-namespace-qualified class (e.g. `bookshop.Books`) for direct
-   *   DB access, or a service-qualified class (e.g. `BookshopService.Books`) to
-   *   route queries through the service so hooks and auth apply.
+   * @param queryApi - Optional {@link QueryAPI} to dispatch queries through —
+   *   a `Service`, `Transaction`, or `cds.db` (all extend `QueryAPI`). Pass a
+   *   connected service (e.g. `await cds.connect.to('BookshopService')`) to route
+   *   queries through its handlers (before/on/after) and auth. When omitted,
+   *   queries run against `cds.db`, hitting the database directly and bypassing
+   *   service handlers.
    */
-  constructor(entityClass: ArrayConstructable<TSingular>) {
+  constructor(entityClass: ArrayConstructable<TSingular>, queryApi?: QueryAPI) {
     this.entityName = entityClass.name;
+    this.queryApi = queryApi;
   }
 
   // ---------------------------------------------------------------------------
@@ -341,9 +352,14 @@ export class TypedCQL<TSingular> {
     );
   }
 
-  /** Runs a CQL query through `cds.db`. */
+  /**
+   * Runs a CQL query through the configured {@link QueryAPI}, or `cds.db` when
+   * none was provided.
+   */
   private async _run<R = TSingular[]>(query: unknown): Promise<R> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (cds as any).db.run(query) as Promise<R>;
+    const runner: QueryAPI = this.queryApi ?? (cds as any).db;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return runner.run(query as any) as Promise<R>;
   }
 }
