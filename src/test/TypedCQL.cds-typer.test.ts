@@ -55,6 +55,53 @@ describe('entityName', () => {
 });
 
 // ---------------------------------------------------------------------------
+// queryApi — dispatch target selection (Service/Transaction/cds.db).
+// ---------------------------------------------------------------------------
+
+describe('queryApi dispatch', () => {
+  it('routes reads through the provided queryApi, not cds.db', async () => {
+    const fakeApi = { run: vi.fn().mockResolvedValue([{ ID: 1 }]) };
+    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    const result = await repo.get();
+    expect(fakeApi.run).toHaveBeenCalledTimes(1);
+    expect(mockCdsDb.run).not.toHaveBeenCalled();
+    expect(result).toEqual([{ ID: 1 }]);
+  });
+
+  it('falls back to cds.db.run when no queryApi is provided', async () => {
+    const fakeApi = { run: vi.fn() };
+    mockCdsDb.run.mockResolvedValue([]);
+    await new TypedCQL<Book>(Books as unknown as PluralClass<Book>).get();
+    expect(mockCdsDb.run).toHaveBeenCalledTimes(1);
+    expect(fakeApi.run).not.toHaveBeenCalled();
+  });
+
+  it('routes writes through the provided queryApi (insert)', async () => {
+    const fakeApi = { run: vi.fn().mockResolvedValue([]) };
+    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    await repo.insert({ ID: 1, title: 'X' });
+    expect(fakeApi.run).toHaveBeenCalledTimes(1);
+    expect(mockCdsDb.run).not.toHaveBeenCalled();
+  });
+
+  it('routes deletes through the provided queryApi', async () => {
+    const fakeApi = { run: vi.fn().mockResolvedValue(undefined) };
+    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    await repo.delete(1);
+    expect(fakeApi.run).toHaveBeenCalledTimes(1);
+    expect(mockCdsDb.run).not.toHaveBeenCalled();
+  });
+
+  it('returns the value produced by queryApi.run', async () => {
+    const rows = [{ ID: 7, title: 'Seven' }];
+    const fakeApi = { run: vi.fn().mockResolvedValue(rows) };
+    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    expect(await repo.getByPK(7)).toEqual(rows);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
 // get — default limit behaviour
 // ---------------------------------------------------------------------------
 

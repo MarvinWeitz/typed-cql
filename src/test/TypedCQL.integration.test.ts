@@ -12,7 +12,7 @@
 
 import path from 'node:path';
 import cds from '@sap/cds';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import { Author, Authors, Book, Books, BookTranslation, BookTranslations, Chapter, Chapters, Genre, Genres } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
 
@@ -720,3 +720,68 @@ describe('delete', () => {
     expect(await bookTranslations().count({ book_ID: 1 })).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// queryApi — routing through a connected service vs. direct cds.db
+// ---------------------------------------------------------------------------
+
+describe('queryApi (service routing)', () => {
+  // No cds-typer class exists for the service projection, so build a minimal
+  // plural class whose `.name` is the service-qualified entity name.
+  const ServiceBooks = (() => {
+    const C = class extends Array {};
+    Object.defineProperty(C, 'name', { value: 'BookshopService.Books' });
+    return C as unknown as PluralClass<Book>;
+  })();
+
+  let srv: Awaited<ReturnType<typeof cds.connect.to>>;
+
+  beforeAll(async () => {
+    srv = await cds.connect.to('BookshopService');
+  });
+
+  const viaService = () => new TypedCQL<Book>(ServiceBooks, srv);
+
+  it('fires the after-READ handler for queries routed through the service', async () => {
+    const rows = await viaService().get({ where: { ID: 1 } });
+    expect(rows).toHaveLength(1);
+    expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
+  });
+
+  it('does not fire service handlers for direct cds.db queries', async () => {
+    const rows = await books().get({ where: { ID: 1 } });
+    expect(rows).toHaveLength(1);
+    expect((rows[0] as Record<string, unknown>).readByService).toBeUndefined();
+  });
+
+  it('fires the after-READ handler on getOne routed through the service', async () => {
+    const row = await viaService().getOne({ where: { ID: 1 } });
+    expect((row as Record<string, unknown>).readByService).toBe(true);
+  });
+
+  it('fires the before-CREATE handler for inserts routed through the service', async () => {
+    await viaService().insert({ ID: 60, stock: 1, author_ID: 1, genre_ID: 2 });
+    // Read back directly from the db (no handler) to observe the default the
+    // service's before-CREATE handler applied.
+    const row = await books().getByPK(60);
+    expect(row?.title).toBe('Untitled (via service)');
+  });
+
+  it('writes routed through the service are visible via the shared db', async () => {
+    await viaService().insert({ ID: 61, title: 'Service Write', stock: 2, author_ID: 1, genre_ID: 2 });
+    expect((await books().getByPK(61))?.title).toBe('Service Write');
+  });
+
+  it('count routed through the service returns correct totals', async () => {
+    expect(await viaService().count()).toBe(await books().count());
+  });
+
+  it('accepts a service transaction (srv.tx) as the queryApi', async () => {
+    await srv.tx(async (tx) => {
+      const repo = new TypedCQL<Book>(ServiceBooks, tx as unknown as typeof srv);
+      const rows = await repo.get({ where: { ID: 1 } });
+      expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
+    });
+  });
+});
+
