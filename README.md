@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/cbs-consulting/typed-cql/main/.github/assets/logo.svg" alt="" width="120" />
+<img src=".github/assets/logo.svg" alt="" width="120" />
 
 # cbs Typed CQL
 
