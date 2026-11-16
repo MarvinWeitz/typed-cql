@@ -1,5 +1,5 @@
 /**
- * Global test setup: mock CAP ambient globals and cds.db so the BaseRepository
+ * Global test setup: mock CAP ambient globals and cds.db so the TypedCQL
  * can be exercised without a real CAP runtime.
  *
  * Each CAP statement builder (`SELECT.from(...)`, `INSERT.into(...).entries(...)`, …)

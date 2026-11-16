@@ -10,6 +10,20 @@ export type PK = number | string | object;
  */
 export type WhereClause<T> = Partial<Record<Extract<keyof T, string>, unknown>>;
 
+/**
+ * Value types cds-typer emits for columns, as opposed to associations: strings (also dates and
+ * enums), numbers, booleans, `Binary` (`Buffer`), `LargeBinary` (a `Readable` stream) and arrays
+ * of these (`many String`). cds-typer types associations as the target entity itself, so anything
+ * else is treated as an association.
+ */
+type ScalarValueType =
+  | string
+  | number
+  | boolean
+  | Uint8Array
+  | { pipe(...args: never[]): unknown; read(...args: never[]): unknown }
+  | ReadonlyArray<string | number | boolean | null | undefined>;
+
 // ---------------------------------------------------------------------------
 // Dot-path column projection types
 // ---------------------------------------------------------------------------
@@ -26,7 +40,7 @@ type AssocTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Ite
  *   resolve as plain keys: `'ID'`, `'title'`
  * - Association properties recurse one level: `'author.name'`, `'author.ID'`
  *
- * The scalar check uses `extends string | number | boolean` (not `extends Primitive`)
+ * The scalar check uses {@link ScalarValueType} (not a plain primitive check)
  * so that branded types like `Key<number> = number & {…}` are correctly treated
  * as scalars rather than objects.
  *
@@ -35,7 +49,7 @@ type AssocTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Ite
  */
 export type DotPath<T> = {
   [K in Extract<keyof T, string>]:
-    NonNullable<T[K]> extends string | number | boolean
+    NonNullable<T[K]> extends ScalarValueType
       ? K
       : `${K}.${Extract<keyof AssocTarget<T[K]>, string>}`;
 }[Extract<keyof T, string>];
@@ -75,15 +89,6 @@ type Join<S extends string, Sep extends string> =
 // ---------------------------------------------------------------------------
 
 /**
- * Options accepted by {@link BaseRepository.get} and {@link BaseRepository.getOne}.
- *
- * The second parameter `K` pins which columns are requested (plain keys or
- * dot-paths like `'author.name'`) so the return type can be narrowed.
- * Omit it (or omit `columns`) to get back the full entity type.
- *
- * All fields are optional — omitting `where` returns every row.
- */
-/**
  * Options for pessimistic locking via `SELECT … FOR UPDATE`.
  * - `wait` — seconds to wait for the lock; omit to use the CAP default (`cds.env.sql.lock_acquire_timeout`).
  * - `of` — dot-separated column paths to lock specific columns (e.g. `['stock']`).
@@ -97,6 +102,15 @@ export type ForUpdateOptions = {
   ignoreLocked?: boolean;
 };
 
+/**
+ * Options accepted by {@link TypedCQL.get} and {@link TypedCQL.getOne}.
+ *
+ * The second parameter `K` pins which columns are requested (plain keys or
+ * dot-paths like `'author.name'`) so the return type can be narrowed.
+ * Omit it (or omit `columns`) to get back the full entity type.
+ *
+ * All fields are optional — omitting `where` returns every row.
+ */
 export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   /** Remove duplicate rows from the result set. */
   distinct?: boolean;
@@ -150,7 +164,7 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   orderBy?: string | string[];
   /** Maximum number of rows to return. */
   limit?: number;
-  /** Number of rows to skip before returning results. Requires `limit`. */
+  /** Number of rows to skip before returning results. Requires `limit`; `get` throws without it. */
   skip?: number;
 };
 
@@ -193,7 +207,7 @@ export type ScalarValue = number | string | boolean | null;
 type QbeExpr<V> = { [op in '=' | '-=' | '+=' | '*=' | '/=' | '%=']?: V };
 
 /**
- * Data accepted by {@link BaseRepository.update}.
+ * Data accepted by {@link TypedCQL.update}.
  * Each field may be a plain value or a QBE operator expression.
  *
  * @example
@@ -210,7 +224,6 @@ export type UpdateData<T> = {
 // Expand / association navigation types
 // ---------------------------------------------------------------------------
 
-type Primitive = string | number | boolean | null | undefined;
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -222,12 +235,12 @@ type UnionToIntersection<T> = (T extends unknown ? (arg: T) => void : never) ext
 
 /** Strip all associations/navigations, keeping only scalar properties. */
 export type WithoutAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends Primitive ? K : never]: T[K];
+  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? K : never]: T[K];
 };
 
 /** Keep only associations/navigations, dropping scalar properties. */
 export type OnlyAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends Primitive ? never : K]: T[K];
+  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? never : K]: T[K];
 };
 
 type AssociationKey<T> = Extract<keyof OnlyAssociations<T>, string>;

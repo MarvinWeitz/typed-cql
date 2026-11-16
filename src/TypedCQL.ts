@@ -4,12 +4,12 @@
  * Usage:
  * ```ts
  * // Direct DB access (default) — queries run through `cds.db`:
- * const repo = new TypedCQL<Book>(Books);
+ * const repo = new TypedCQL(Books); // TypedCQL<Book>, inferred from the cds-typer class
  *
  * // Route through a service so its handlers (before/on/after) and auth apply —
  * // pass any QueryAPI (a Service, Transaction, or cds.db) as the second argument:
  * const srv  = await cds.connect.to('BookshopService');
- * const repo = new TypedCQL<Book>(Books, srv);
+ * const repo = new TypedCQL(ServiceBooks, srv);
  *
  * const all   = await repo.get();
  * const one   = await repo.getOne({ where: { ID: 42 } });
@@ -46,8 +46,14 @@ import type {
   InsertResult,
 } from './types';
 
-/** Minimal shape required for the plural entity class argument. */
-type ArrayConstructable<T> = { new(...args: unknown[]): T[]; name: string };
+/**
+ * Minimal shape required for the plural entity class argument. The constructor takes
+ * `never[]` so that cds-typer's classes (`class Books extends Array<Book>`) match without a cast.
+ */
+type ArrayConstructable<T> = { new (...args: never[]): T[]; readonly name: string };
+
+/** A column name of the entity, for the column/value forms of `insert` and `upsert`. */
+type Column<T> = Extract<keyof T, string>;
 
 export class TypedCQL<TSingular> {
 
@@ -169,12 +175,10 @@ export class TypedCQL<TSingular> {
    */
   async getOr(options: OrWhereOptions<TSingular>): Promise<TSingular[]> {
     const { branches, baseWhere = {} } = options;
-    const predicate = branches.length === 0
-      ? baseWhere
-      : this._buildOrPredicate(branches, baseWhere);
+    const predicate = this._buildOrPredicate(branches, baseWhere);
 
     let query = SELECT.from(this.entityName);
-    if (predicate && Object.keys(predicate).length) query = query.where(predicate);
+    if (predicate) query = query.where(predicate);
     return this._run(query);
   }
 
@@ -206,16 +210,16 @@ export class TypedCQL<TSingular> {
    * @example
    * await repo.insert(['ID', 'title'], [1, 'Dune']);
    */
-  async insert(columns: string[], values: ScalarValue[]): Promise<InsertResult<TSingular>>;
+  async insert(columns: Column<TSingular>[], values: ScalarValue[]): Promise<InsertResult<TSingular>>;
   /**
    * Inserts rows using explicit columns and multiple value rows.
    *
    * @example
    * await repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
    */
-  async insert(columns: string[], rows: ScalarValue[][]): Promise<InsertResult<TSingular>>;
+  async insert(columns: Column<TSingular>[], rows: ScalarValue[][]): Promise<InsertResult<TSingular>>;
   async insert(
-    dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
+    dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | Column<TSingular>[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
   ): Promise<InsertResult<TSingular>> {
     let query: INSERT<Partial<TSingular>>;
@@ -251,16 +255,16 @@ export class TypedCQL<TSingular> {
    * @example
    * await repo.upsert(['ID', 'title'], [1, 'Dune']);
    */
-  async upsert(columns: string[], values: ScalarValue[]): Promise<number>;
+  async upsert(columns: Column<TSingular>[], values: ScalarValue[]): Promise<number>;
   /**
    * Upserts rows using explicit columns and multiple value rows.
    *
    * @example
    * await repo.upsert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
    */
-  async upsert(columns: string[], rows: ScalarValue[][]): Promise<number>;
+  async upsert(columns: Column<TSingular>[], rows: ScalarValue[][]): Promise<number>;
   async upsert(
-    dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | string[],
+    dataOrColumns: Partial<TSingular> | Partial<TSingular>[] | Column<TSingular>[],
     valuesOrRows?: ScalarValue[] | ScalarValue[][],
   ): Promise<number> {
     let query: UPSERT<Partial<TSingular>>;
@@ -343,27 +347,43 @@ export class TypedCQL<TSingular> {
     if (having && Object.keys(having).length) query = query.having(having);
     if (search) query = query.search(...(Array.isArray(search) ? search : [search]));
     if (orderBy) query = query.orderBy(...(Array.isArray(orderBy) ? orderBy : [orderBy]));
+    if (skip !== undefined && limit === undefined) {
+      // SQL has no OFFSET without LIMIT, and CAP drops a lone offset silently.
+      throw new TypeError('TypedCQL: `skip` needs `limit`. Pass both, e.g. { limit: 20, skip: 40 }.');
+    }
     if (limit !== undefined) query = query.limit(limit, skip);
 
     return query;
   }
 
   /**
-   * Folds an array of where-clause objects into a nested OR predicate:
-   * `{ ...baseWhere, ...branch[n], or: { ...baseWhere, ...branch[n-1], or: ... } }`
+   * Builds `(baseWhere AND branch[0]) OR (baseWhere AND branch[1]) OR …` as a CXN expression.
+   *
+   * Each object is translated by CAP itself, so arrays (`in`), `null` and operator objects
+   * behave exactly as in `where`. `baseWhere` is ANDed as its own group, so a branch that uses
+   * the same column narrows the result instead of replacing the base condition. An empty
+   * branch matches every row the base matches, so the predicate collapses to `baseWhere`.
+   * Returns `undefined` when there is nothing to filter on.
    */
   private _buildOrPredicate(
     branches: WhereClause<TSingular>[],
     baseWhere: WhereClause<TSingular>,
-  ): Record<string, unknown> | undefined {
-    return branches.reduceRight<Record<string, unknown> | undefined>(
-      (or, branch) => ({
-        ...baseWhere,
-        ...branch,
-        ...(or ? { or } : {}),
-      }),
-      undefined,
-    );
+  ): unknown[] | undefined {
+    const base = this._toXpr(baseWhere);
+    const conditions = branches.map(branch => this._toXpr(branch));
+    if (conditions.length === 0 || conditions.some(condition => !condition)) return base;
+
+    return (conditions as unknown[][]).flatMap((condition, i) => {
+      const group = base ? [{ xpr: base }, 'and', { xpr: condition }] : condition;
+      return i === 0 ? [{ xpr: group }] : ['or', { xpr: group }];
+    });
+  }
+
+  /** Translates a where object into CAP's expression tokens, or `undefined` when it is empty. */
+  private _toXpr(where: WhereClause<TSingular>): unknown[] | undefined {
+    if (!Object.keys(where).length) return undefined;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (SELECT.from(this.entityName).where(where) as any).SELECT.where;
   }
 
   /**

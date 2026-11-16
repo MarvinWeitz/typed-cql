@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test features (Node ${{ matrix.node }}, @sap/cds ${{ matrix.cds }})
+    strategy:
+      fail-fast: false
+      matrix:
+        cds: ["9", "10"]
+        node: ["22"]
+        include:
+          # Each @sap/cds major needs its own major of the SQLite adapter.
+          - cds: "9"
+            sqlite: "2"
+          - cds: "10"
+            sqlite: "3"
+          - cds: "10"
+            sqlite: "3"
+            node: "24"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      # The runtime tests run against each supported major of @sap/cds, not only the pinned dev
+      # dependency. The type tests run once, in the "Types" job, against the pinned type definitions.
+      - run: npm install --no-save --no-audit --no-fund @sap/cds@${{ matrix.cds }} @cap-js/sqlite@${{ matrix.sqlite }}
+      - run: npx vitest run --project unit --project integration
+
+  types:
+    name: Types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx vitest run --project types
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - name: Install the packed tarball into the test project and use it there
+        run: |
+          npm pack
+          cp -r src/test/cap-project "$RUNNER_TEMP/cap-project"
+          cd "$RUNNER_TEMP/cap-project"
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/cbs-consulting-typed-cql-*.tgz @sap/cds@9 @cap-js/sqlite@2
+          node -e "
+            const cds = require('@sap/cds');
+            const { TypedCQL } = require('@cbs-consulting/typed-cql');
+            (async () => {
+              await cds.deploy('*').to('db');
+              const Books = Object.defineProperty(class extends Array {}, 'name', { value: 'bookshop.Books' });
+              const count = await new TypedCQL(Books).count();
+              if (count !== 4) throw new Error('Expected 4 books, got ' + count);
+              console.log('The packed package reads', count, 'books.');
+            })().catch((err) => { console.error(err); process.exit(1); });
+          "
+
+  # One check to require in branch protection, so the matrix can change without updating the
+  # protection rules. It fails when any job above fails or is cancelled.
+  test-features:
+    name: Test features
+    if: ${{ always() }}
+    needs: [test, types, package]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results of all jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A required job did not succeed."
+              exit 1
+            fi
+          done

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <rect x="4" y="4" width="112" height="112" rx="24" fill="#EE7D01" />
+  <!-- angle brackets of a type parameter around the rows a query returns -->
+  <path d="M35 36 L19 60 L35 84 M85 36 L101 60 L85 84" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- result rows: the first fully typed, the others narrowed to fewer columns -->
+  <rect x="42" y="41" width="36" height="9" rx="4.5" fill="#FFFFFF" />
+  <rect x="42" y="55.5" width="28" height="9" rx="4.5" fill="#FADBB8" />
+  <rect x="42" y="70" width="20" height="9" rx="4.5" fill="#F6B873" />
+</svg>

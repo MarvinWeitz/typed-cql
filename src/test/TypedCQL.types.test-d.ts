@@ -7,17 +7,47 @@
 
 import { describe, it } from 'vitest';
 import { expectTypeOf } from 'expect-type';
-import { Author, Book, Books } from './@cds-models/bookshop';
+import { Author, Authors, Book, Books, Cover, Covers } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
 import type { PK, WhereClause, SelectOptions, OrWhereOptions, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, InlineStatement, UpdateData, ScalarValue } from '../types';
 
-type PluralClass<T> = new (...args: unknown[]) => T[];
-
-const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>);
+// Constructed exactly as the README shows: the entity type is inferred from the cds-typer class.
+const repo = new TypedCQL(Books);
 
 // ---------------------------------------------------------------------------
 // Return types
 // ---------------------------------------------------------------------------
+
+describe('constructor', () => {
+  it('accepts a cds-typer plural class without a cast and infers the entity type', () => {
+    expectTypeOf(repo).toEqualTypeOf<TypedCQL<Book>>();
+    expectTypeOf(new TypedCQL(Authors)).toEqualTypeOf<TypedCQL<Author>>();
+  });
+
+  it('rejects a class that is not a cds-typer plural entity class', () => {
+    // @ts-expect-error a plain object has no constructor
+    void new TypedCQL({ name: 'bookshop.Books' });
+  });
+
+  it('accepts an explicit type argument', () => {
+    expectTypeOf(new TypedCQL<Book>(Books)).toEqualTypeOf<TypedCQL<Book>>();
+  });
+});
+
+describe('binary, stream and array columns', () => {
+  const covers = new TypedCQL(Covers);
+
+  it('are selectable columns, not associations', () => {
+    expectTypeOf<'image' | 'thumbnail' | 'tags' | 'book_ID'>().toExtend<DotPath<Cover>>();
+    expectTypeOf(covers.get({ columns: ['ID', 'image', 'tags'] })).resolves.toEqualTypeOf<FlattenDotPaths<Cover, 'ID' | 'image' | 'tags'>[]>();
+    // @ts-expect-error a Buffer has no columns to navigate into
+    void covers.get({ columns: ['thumbnail.byteLength'] });
+  });
+
+  it('stay in the row when an association is expanded', () => {
+    expectTypeOf<keyof WithoutAssociations<Cover>>().toEqualTypeOf<'ID' | 'image' | 'thumbnail' | 'tags' | 'book_ID'>();
+  });
+});
 
 describe('return types', () => {
   it('get returns Book[]', () => {
@@ -163,6 +193,13 @@ describe('return types', () => {
 
   it('insert with columns+rows returns InsertResult<Book>', () => {
     expectTypeOf(repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<InsertResult<Book>>();
+  });
+
+  it('insert and upsert reject column names the entity does not have', () => {
+    // @ts-expect-error 'nope' is not a column of Book
+    void repo.insert(['ID', 'nope'], [1, 'x']);
+    // @ts-expect-error 'nope' is not a column of Book
+    void repo.upsert(['nope'], [[1]]);
   });
 
   it('upsert with entries returns number', () => {
@@ -318,8 +355,8 @@ describe('search', () => {
     ).resolves.toEqualTypeOf<FlattenDotPaths<Book, 'ID' | 'title'>[]>();
   });
 
-  it('getOne with search returns entity or null', () => {
-    expectTypeOf(repo.getOne({ search: 'Dune' })).resolves.toEqualTypeOf<Book | null>();
+  it('getOne with search returns entity or undefined', () => {
+    expectTypeOf(repo.getOne({ search: 'Dune' })).resolves.toEqualTypeOf<Book | undefined>();
   });
 });
 

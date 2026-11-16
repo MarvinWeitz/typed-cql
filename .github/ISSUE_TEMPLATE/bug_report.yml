@@ -1,0 +1,64 @@
+name: Bug report
+description: typed-cql builds the wrong query, returns the wrong result, or its types reject valid code or accept invalid code.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: The entity
+      description: The CDS definition of the entity involved, and its associations. Remove customer names if needed.
+      render: cds
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Code to reproduce
+      description: The TypedCQL call and what it returned, or the compiler error.
+      placeholder: |
+        const books = new TypedCQL(Books);
+        await books.get({ columns: ['ID', 'author.name'] });
+      render: ts
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - Types (compile time)
+        - Reading (get, getOne, getByPK, count, getOr)
+        - Writing (insert, upsert, update, delete)
+        - Routing through a service or transaction
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Versions of `@cbs-consulting/typed-cql`, `@sap/cds`, `@cap-js/cds-typer`, `@cap-js/cds-types` and TypeScript (`npm ls`).
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Database, operating system and Node.js version.
+      placeholder: SAP HANA Cloud, Windows 11, Node 22.12
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: The error or the compiler message. It is formatted as code automatically.
+      render: shell
