@@ -32,6 +32,8 @@ export default defineConfig({
           typecheck: {
             enabled: true,
             only: true,
+            // tsconfig.json leaves the tests out of the build, so the type tests need their own.
+            tsconfig: './tsconfig.test.json',
           },
         },
       },

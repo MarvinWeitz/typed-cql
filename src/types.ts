@@ -75,15 +75,6 @@ type Join<S extends string, Sep extends string> =
 // ---------------------------------------------------------------------------
 
 /**
- * Options accepted by {@link BaseRepository.get} and {@link BaseRepository.getOne}.
- *
- * The second parameter `K` pins which columns are requested (plain keys or
- * dot-paths like `'author.name'`) so the return type can be narrowed.
- * Omit it (or omit `columns`) to get back the full entity type.
- *
- * All fields are optional — omitting `where` returns every row.
- */
-/**
  * Options for pessimistic locking via `SELECT … FOR UPDATE`.
  * - `wait` — seconds to wait for the lock; omit to use the CAP default (`cds.env.sql.lock_acquire_timeout`).
  * - `of` — dot-separated column paths to lock specific columns (e.g. `['stock']`).
@@ -97,6 +88,15 @@ export type ForUpdateOptions = {
   ignoreLocked?: boolean;
 };
 
+/**
+ * Options accepted by {@link TypedCQL.get} and {@link TypedCQL.getOne}.
+ *
+ * The second parameter `K` pins which columns are requested (plain keys or
+ * dot-paths like `'author.name'`) so the return type can be narrowed.
+ * Omit it (or omit `columns`) to get back the full entity type.
+ *
+ * All fields are optional — omitting `where` returns every row.
+ */
 export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   /** Remove duplicate rows from the result set. */
   distinct?: boolean;
@@ -150,7 +150,7 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   orderBy?: string | string[];
   /** Maximum number of rows to return. */
   limit?: number;
-  /** Number of rows to skip before returning results. Requires `limit`. */
+  /** Number of rows to skip before returning results. Requires `limit`; `get` throws without it. */
   skip?: number;
 };
 
@@ -193,7 +193,7 @@ export type ScalarValue = number | string | boolean | null;
 type QbeExpr<V> = { [op in '=' | '-=' | '+=' | '*=' | '/=' | '%=']?: V };
 
 /**
- * Data accepted by {@link BaseRepository.update}.
+ * Data accepted by {@link TypedCQL.update}.
  * Each field may be a plain value or a QBE operator expression.
  *
  * @example

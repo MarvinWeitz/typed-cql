@@ -9,7 +9,11 @@
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "lib",
-    "rootDir": "src"
+    "rootDir": "src",
+    "types": [
+      "node",
+      "@cap-js/cds-types"
+    ]
   },
   "include": [
     "src/**/*.ts"

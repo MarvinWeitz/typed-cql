@@ -3,13 +3,11 @@ import { Authors, Book, Books, Chapters, Genres } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
 import { queries, mockCdsDb } from './setup';
 
-type PluralClass<T> = new (...args: unknown[]) => T[];
-
-function makeRepo<T>(Plural: new (...args: unknown[]) => T[]) {
-  return new TypedCQL<T>(Plural as PluralClass<T>);
+function makeRepo<T>(Plural: new (...args: never[]) => T[]) {
+  return new TypedCQL(Plural);
 }
 
-const makeBookRepo = () => makeRepo<Book>(Books as unknown as PluralClass<Book>);
+const makeBookRepo = () => new TypedCQL(Books);
 
 // Importing @cds-models triggers real @sap/cds which overwrites globals with
 // non-writable getters. Restore stubs before each test.
@@ -32,23 +30,23 @@ beforeEach(() => {
 
 describe('entityName', () => {
   it('is the namespace-qualified name for Books', () => {
-    expect((makeRepo(Books as unknown as PluralClass<unknown>) as unknown as { entityName: string }).entityName).toBe('bookshop.Books');
+    expect((makeRepo(Books) as unknown as { entityName: string }).entityName).toBe('bookshop.Books');
   });
 
   it('is the namespace-qualified name for Authors', () => {
-    expect((makeRepo(Authors as unknown as PluralClass<unknown>) as unknown as { entityName: string }).entityName).toBe('bookshop.Authors');
+    expect((makeRepo(Authors) as unknown as { entityName: string }).entityName).toBe('bookshop.Authors');
   });
 
   it('is the namespace-qualified name for Genres', () => {
-    expect((makeRepo(Genres as unknown as PluralClass<unknown>) as unknown as { entityName: string }).entityName).toBe('bookshop.Genres');
+    expect((makeRepo(Genres) as unknown as { entityName: string }).entityName).toBe('bookshop.Genres');
   });
 
   it('is the namespace-qualified name for Chapters', () => {
-    expect((makeRepo(Chapters as unknown as PluralClass<unknown>) as unknown as { entityName: string }).entityName).toBe('bookshop.Chapters');
+    expect((makeRepo(Chapters) as unknown as { entityName: string }).entityName).toBe('bookshop.Chapters');
   });
 
   it('uses the class name as-is when it is service-qualified', () => {
-    const ServiceEntity = class extends Array {} as unknown as PluralClass<unknown>;
+    const ServiceEntity = class extends Array<Book> {};
     Object.defineProperty(ServiceEntity, 'name', { value: 'BookshopService.Books' });
     expect((makeRepo(ServiceEntity) as unknown as { entityName: string }).entityName).toBe('BookshopService.Books');
   });
@@ -61,7 +59,7 @@ describe('entityName', () => {
 describe('queryApi dispatch', () => {
   it('routes reads through the provided queryApi, not cds.db', async () => {
     const fakeApi = { run: vi.fn().mockResolvedValue([{ ID: 1 }]) };
-    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    const repo = new TypedCQL<Book>(Books, fakeApi as never);
     const result = await repo.get();
     expect(fakeApi.run).toHaveBeenCalledTimes(1);
     expect(mockCdsDb.run).not.toHaveBeenCalled();
@@ -71,14 +69,14 @@ describe('queryApi dispatch', () => {
   it('falls back to cds.db.run when no queryApi is provided', async () => {
     const fakeApi = { run: vi.fn() };
     mockCdsDb.run.mockResolvedValue([]);
-    await new TypedCQL<Book>(Books as unknown as PluralClass<Book>).get();
+    await new TypedCQL<Book>(Books).get();
     expect(mockCdsDb.run).toHaveBeenCalledTimes(1);
     expect(fakeApi.run).not.toHaveBeenCalled();
   });
 
   it('routes writes through the provided queryApi (insert)', async () => {
     const fakeApi = { run: vi.fn().mockResolvedValue([]) };
-    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    const repo = new TypedCQL<Book>(Books, fakeApi as never);
     await repo.insert({ ID: 1, title: 'X' });
     expect(fakeApi.run).toHaveBeenCalledTimes(1);
     expect(mockCdsDb.run).not.toHaveBeenCalled();
@@ -86,7 +84,7 @@ describe('queryApi dispatch', () => {
 
   it('routes deletes through the provided queryApi', async () => {
     const fakeApi = { run: vi.fn().mockResolvedValue(undefined) };
-    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    const repo = new TypedCQL<Book>(Books, fakeApi as never);
     await repo.deleteByPK(1);
     expect(fakeApi.run).toHaveBeenCalledTimes(1);
     expect(mockCdsDb.run).not.toHaveBeenCalled();
@@ -95,7 +93,7 @@ describe('queryApi dispatch', () => {
   it('returns the value produced by queryApi.run', async () => {
     const rows = [{ ID: 7, title: 'Seven' }];
     const fakeApi = { run: vi.fn().mockResolvedValue(rows) };
-    const repo = new TypedCQL<Book>(Books as unknown as PluralClass<Book>, fakeApi as never);
+    const repo = new TypedCQL<Book>(Books, fakeApi as never);
     expect(await repo.getByPK(7)).toEqual(rows);
   });
 });

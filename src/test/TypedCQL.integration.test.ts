@@ -14,6 +14,7 @@ import path from 'node:path';
 import cds from '@sap/cds';
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import { Author, Authors, Book, Books, BookTranslation, BookTranslations, Chapter, Chapters, Genre, Genres } from './@cds-models/bookshop';
+import { Books as ServiceBooks } from './@cds-models/BookshopService';
 import { TypedCQL } from '../TypedCQL';
 
 const project = path.resolve(import.meta.dirname, 'cap-project');
@@ -28,17 +29,11 @@ beforeEach(async () => {
 // Helpers
 // ---------------------------------------------------------------------------
 
-type PluralClass<T> = new (...args: unknown[]) => T[];
-
-function repo<T>(Plural: new (...args: unknown[]) => T[]) {
-  return new TypedCQL<T>(Plural as PluralClass<T>);
-}
-
-const books            = () => repo<Book>(Books as unknown as PluralClass<Book>);
-const authors          = () => repo<Author>(Authors as unknown as PluralClass<Author>);
-const genres           = () => repo<Genre>(Genres as unknown as PluralClass<Genre>);
-const chapters         = () => repo<Chapter>(Chapters as unknown as PluralClass<Chapter>);
-const bookTranslations = () => repo<BookTranslation>(BookTranslations as unknown as PluralClass<BookTranslation>);
+const books            = () => new TypedCQL(Books);
+const authors          = () => new TypedCQL(Authors);
+const genres           = () => new TypedCQL(Genres);
+const chapters         = () => new TypedCQL(Chapters);
+const bookTranslations = () => new TypedCQL(BookTranslations);
 
 // ---------------------------------------------------------------------------
 // get
@@ -119,6 +114,10 @@ describe('get', () => {
     const page = await books().get({ orderBy: 'ID asc', limit: 2, skip: 2 });
     expect(page).toHaveLength(2);
     expect(page[0].ID).toBe(all[2].ID);
+  });
+
+  it('rejects skip without limit instead of ignoring it', async () => {
+    await expect(books().get({ skip: 2 })).rejects.toThrow(/`skip` needs `limit`/);
   });
 
   it('returns empty array when nothing matches', async () => {
@@ -577,6 +576,33 @@ describe('getOr', () => {
     });
     expect(result).toHaveLength(3);
   });
+
+  it('keeps baseWhere when a branch filters on the same column', async () => {
+    const result = await books().getOr({
+      branches: [{ author_ID: 1 }, { author_ID: 2 }],
+      baseWhere: { author_ID: 3 },
+    });
+    expect(result).toEqual([]);
+  });
+
+  it('ANDs every column of a branch and the baseWhere', async () => {
+    const result = await books().getOr({
+      branches: [{ author_ID: 1, stock: 10 }, { ID: 3 }],
+      baseWhere: { genre_ID: 2 },
+    });
+    expect(result.map(b => b.ID).sort()).toEqual([1, 3]);
+  });
+
+  it('treats an empty branch as matching every row of baseWhere', async () => {
+    expect(await books().getOr({ branches: [{}, { ID: 1 }] })).toHaveLength(4);
+    const result = await books().getOr({ branches: [{ ID: 1 }, {}], baseWhere: { author_ID: 1 } });
+    expect(result.map(b => b.ID).sort()).toEqual([1, 2]);
+  });
+
+  it('supports in-lists and operator objects in branches', async () => {
+    const result = await books().getOr({ branches: [{ ID: [1, 2] }, { stock: { '<': 4 } }] });
+    expect(result.map(b => b.ID).sort()).toEqual([1, 2, 4]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -766,13 +792,8 @@ describe('delete', () => {
 // ---------------------------------------------------------------------------
 
 describe('queryApi (service routing)', () => {
-  // No cds-typer class exists for the service projection, so build a minimal
-  // plural class whose `.name` is the service-qualified entity name.
-  const ServiceBooks = (() => {
-    const C = class extends Array {};
-    Object.defineProperty(C, 'name', { value: 'BookshopService.Books' });
-    return C as unknown as PluralClass<Book>;
-  })();
+  // The cds-typer class generated for the service projection carries the
+  // service-qualified name `BookshopService.Books`.
 
   let srv: Awaited<ReturnType<typeof cds.connect.to>>;
 
@@ -780,7 +801,7 @@ describe('queryApi (service routing)', () => {
     srv = await cds.connect.to('BookshopService');
   });
 
-  const viaService = () => new TypedCQL<Book>(ServiceBooks, srv);
+  const viaService = () => new TypedCQL(ServiceBooks, srv);
 
   it('fires the after-READ handler for queries routed through the service', async () => {
     const rows = await viaService().get({ where: { ID: 1 } });
@@ -818,7 +839,7 @@ describe('queryApi (service routing)', () => {
 
   it('accepts a service transaction (srv.tx) as the queryApi', async () => {
     await srv.tx(async (tx) => {
-      const repo = new TypedCQL<Book>(ServiceBooks, tx as unknown as typeof srv);
+      const repo = new TypedCQL(ServiceBooks, tx);
       const rows = await repo.get({ where: { ID: 1 } });
       expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
     });
