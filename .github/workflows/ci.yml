@@ -33,10 +33,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: ${{ matrix.node }}
-      - run: npm ci --no-audit --no-fund
       # The runtime tests run against each supported major of @sap/cds, not only the pinned dev
       # dependency. The type tests run once, in the "Types" job, against the pinned type definitions.
-      - run: npm install --no-save --no-audit --no-fund @sap/cds@${{ matrix.cds }} @cap-js/sqlite@${{ matrix.sqlite }}
+      # Each major brings its own @cap-js/db-service, so the tree is resolved fresh instead of
+      # changing the locked one, which npm refuses because of the old adapter's peer range.
+      - name: Install @sap/cds ${{ matrix.cds }} with @cap-js/sqlite ${{ matrix.sqlite }}
+        run: |
+          rm package-lock.json
+          npm pkg set "devDependencies.@sap/cds=${{ matrix.cds }}" "devDependencies.@cap-js/sqlite=${{ matrix.sqlite }}"
+          npm install --no-audit --no-fund
       - run: npx vitest run --project unit --project integration
 
   types:
