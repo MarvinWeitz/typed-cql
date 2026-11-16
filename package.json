@@ -1,46 +1,38 @@
 {
   "name": "@cbs-consulting/typed-cql",
   "version": "0.1.0",
-  "description": "Typed CQL query layer for SAP CAP, for use with cds-typer-generated entity types",
+  "description": "Type-safe CQL queries for SAP CAP: one class per entity, typed by the classes cds-typer generates, with where clauses, columns and expands checked at compile time.",
+  "keywords": ["sap", "cap", "cds", "cql", "cds-typer", "typescript", "typed", "query", "repository"],
+  "homepage": "https://github.com/cbs-consulting/typed-cql#readme",
+  "bugs": "https://github.com/cbs-consulting/typed-cql/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/cbs-consulting/typed-cql.git" },
+  "license": "Apache-2.0",
+  "publishConfig": { "access": "public" },
+  "author": "cbs Corporate Business Solutions Unternehmensberatung GmbH",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
-  "files": [
-    "lib"
-  ],
+  "files": ["lib/", "LICENSE", "README.md", "CHANGELOG.md"],
+  "engines": { "node": ">=22" },
   "scripts": {
     "build": "tsc",
     "watch": "tsc --watch",
     "clean": "rm -rf lib",
-    "prepublishOnly": "npm run clean && npm run build",
+    "prepack": "npm run clean && npm run build",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "commit": "git add . && npx cz"
+    "test:watch": "vitest"
   },
   "peerDependencies": {
-    "@sap/cds": ">=9.0.0"
+    "@sap/cds": ">=9"
   },
   "devDependencies": {
-    "@cap-js/cds-test": "^1.0.1",
-    "@cap-js/cds-typer": "^0.39.1",
-    "@cap-js/cds-types": "^0.17.0",
-    "@cap-js/sqlite": "^2.4.0",
-    "@commitlint/cli": "^19.0.0",
-    "@commitlint/config-conventional": "^19.0.0",
-    "@sap/cds": "^9.0.0",
-    "@semantic-release/changelog": "^6.0.3",
-    "@semantic-release/git": "^10.0.1",
-    "@types/node": "^20.10.5",
-    "commitizen": "^4.3.0",
-    "cz-conventional-changelog": "^3.3.0",
-    "expect-type": "^1.3.0",
-    "semantic-release": "^23.0.0",
-    "typescript": "^5.4.5",
-    "vitest": "^4.1.7"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "engines": {
-    "node": ">=20.0.0"
+    "@cap-js/cds-test": "1.0.1",
+    "@cap-js/cds-typer": "0.39.1",
+    "@cap-js/cds-types": "0.17.0",
+    "@cap-js/sqlite": "2.4.0",
+    "@sap/cds": "9.9.1",
+    "@types/node": "22.20.5",
+    "expect-type": "1.3.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.7"
   }
 }
