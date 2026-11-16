@@ -7,7 +7,7 @@
 
 import { describe, it } from 'vitest';
 import { expectTypeOf } from 'expect-type';
-import { Author, Authors, Book, Books } from './@cds-models/bookshop';
+import { Author, Authors, Book, Books, Cover, Covers } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
 import type { PK, WhereClause, SelectOptions, OrWhereOptions, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, InlineStatement, UpdateData, ScalarValue } from '../types';
 
@@ -31,6 +31,21 @@ describe('constructor', () => {
 
   it('accepts an explicit type argument', () => {
     expectTypeOf(new TypedCQL<Book>(Books)).toEqualTypeOf<TypedCQL<Book>>();
+  });
+});
+
+describe('binary, stream and array columns', () => {
+  const covers = new TypedCQL(Covers);
+
+  it('are selectable columns, not associations', () => {
+    expectTypeOf<'image' | 'thumbnail' | 'tags' | 'book_ID'>().toExtend<DotPath<Cover>>();
+    expectTypeOf(covers.get({ columns: ['ID', 'image', 'tags'] })).resolves.toEqualTypeOf<FlattenDotPaths<Cover, 'ID' | 'image' | 'tags'>[]>();
+    // @ts-expect-error a Buffer has no columns to navigate into
+    void covers.get({ columns: ['thumbnail.byteLength'] });
+  });
+
+  it('stay in the row when an association is expanded', () => {
+    expectTypeOf<keyof WithoutAssociations<Cover>>().toEqualTypeOf<'ID' | 'image' | 'thumbnail' | 'tags' | 'book_ID'>();
   });
 });
 

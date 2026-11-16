@@ -206,8 +206,10 @@ returns a result that is not iterable and reports one affected row.
   (`bookshop.Books`) and the row type from its instances. Passing the wrong class for an explicit
   type argument (`new TypedCQL<Book>(Authors)`) is not always caught, because cds-typer's types are
   structural; let the type be inferred.
-- **Types follow cds-typer's output.** Scalars are recognised as `string | number | boolean`
-  (including cds-typer's `Key<…>` brands), associations as everything else. If cds-typer changes
+- **Types follow cds-typer's output.** cds-typer types an association as its target entity, so
+  typed-cql treats every property as an association unless its type is a column type: strings,
+  dates and enums, numbers, booleans, `Key<…>`, `Binary` (`Buffer`), `LargeBinary` (`Readable`) and
+  `many` arrays of these. If cds-typer changes
   how it emits associations, the type tests in this repository fail first.
 - **Column paths are one hop deep** (`'author.name'`, not `'author.country.name'`), to keep the
   compiler fast.

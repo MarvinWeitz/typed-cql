@@ -39,3 +39,12 @@ entity BookTranslations {
   key locale   : String(5);
       summary  : String;
 }
+
+// Columns whose TypeScript types are objects or arrays, but which are not associations.
+entity Covers {
+  key ID        : Integer;
+      image     : LargeBinary @Core.MediaType: 'image/png';
+      thumbnail : Binary;
+      tags      : many String;
+      book      : Association to Books;
+}

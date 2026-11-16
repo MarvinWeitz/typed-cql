@@ -10,6 +10,20 @@ export type PK = number | string | object;
  */
 export type WhereClause<T> = Partial<Record<Extract<keyof T, string>, unknown>>;
 
+/**
+ * Value types cds-typer emits for columns, as opposed to associations: strings (also dates and
+ * enums), numbers, booleans, `Binary` (`Buffer`), `LargeBinary` (a `Readable` stream) and arrays
+ * of these (`many String`). cds-typer types associations as the target entity itself, so anything
+ * else is treated as an association.
+ */
+type ScalarValueType =
+  | string
+  | number
+  | boolean
+  | Uint8Array
+  | { pipe(...args: never[]): unknown; read(...args: never[]): unknown }
+  | ReadonlyArray<string | number | boolean | null | undefined>;
+
 // ---------------------------------------------------------------------------
 // Dot-path column projection types
 // ---------------------------------------------------------------------------
@@ -26,7 +40,7 @@ type AssocTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Ite
  *   resolve as plain keys: `'ID'`, `'title'`
  * - Association properties recurse one level: `'author.name'`, `'author.ID'`
  *
- * The scalar check uses `extends string | number | boolean` (not `extends Primitive`)
+ * The scalar check uses {@link ScalarValueType} (not a plain primitive check)
  * so that branded types like `Key<number> = number & {…}` are correctly treated
  * as scalars rather than objects.
  *
@@ -35,7 +49,7 @@ type AssocTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Ite
  */
 export type DotPath<T> = {
   [K in Extract<keyof T, string>]:
-    NonNullable<T[K]> extends string | number | boolean
+    NonNullable<T[K]> extends ScalarValueType
       ? K
       : `${K}.${Extract<keyof AssocTarget<T[K]>, string>}`;
 }[Extract<keyof T, string>];
@@ -210,7 +224,6 @@ export type UpdateData<T> = {
 // Expand / association navigation types
 // ---------------------------------------------------------------------------
 
-type Primitive = string | number | boolean | null | undefined;
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -222,12 +235,12 @@ type UnionToIntersection<T> = (T extends unknown ? (arg: T) => void : never) ext
 
 /** Strip all associations/navigations, keeping only scalar properties. */
 export type WithoutAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends Primitive ? K : never]: T[K];
+  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? K : never]: T[K];
 };
 
 /** Keep only associations/navigations, dropping scalar properties. */
 export type OnlyAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends Primitive ? never : K]: T[K];
+  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? never : K]: T[K];
 };
 
 type AssociationKey<T> = Extract<keyof OnlyAssociations<T>, string>;
