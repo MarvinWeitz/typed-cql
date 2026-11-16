@@ -7,6 +7,15 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    # The dev baseline is the lowest supported version: @sap/cds 9 (with its SQLite adapter) and
+    # the types of the lowest supported Node.js. CI tests the newer majors on top.
+    ignore:
+      - dependency-name: "@sap/cds"
+        update-types: [version-update:semver-major]
+      - dependency-name: "@cap-js/sqlite"
+        update-types: [version-update:semver-major]
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     labels: [dependencies]
   - package-ecosystem: github-actions
     directory: /
