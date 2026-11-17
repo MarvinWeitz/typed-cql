@@ -7,7 +7,7 @@ export default defineConfig({
     globalSetup: './src/test/globalSetup.ts',
     projects: [
       {
-        // Unit tests: CAP globals mocked, cds-typer types used directly.
+        // Unit tests: cds.ql and cds.db mocked, cds-typer types used directly.
         test: {
           name: 'unit',
           globals: true,

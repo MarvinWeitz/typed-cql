@@ -42,13 +42,14 @@ It adds no query language of its own. Every call builds a normal CQL query and r
 
 | What | Checked at compile time | Return type |
 | --- | --- | --- |
-| `where`, `having` | Keys must be columns of the entity. Values are passed to CAP as they are (`=`, `in` lists, `null`, `{ '>': 3 }`). | – |
+| `where` | Keys must be columns of the entity, also inside `or` and `and`. Values are passed to CAP as they are (`=`, `in` lists, `null`, `{ '>': 3 }`). `update` and `delete` reject `{}`. | – |
 | `columns` | Scalar columns and one association hop (`'author.name'`). | Narrowed to the selected columns; `'author.name'` becomes `author_name`, as CAP returns it. |
 | `expand` | Association names at every level. | The entity's scalars plus exactly the expanded associations. |
-| `insert`, `upsert` | Entries are `Partial<Entity>`; in the column/value form the column names are checked. | CAP's `InsertResult` / affected rows. |
-| `update` | Data is `Partial<Entity>`, values may be operators like `{ '-=': 1 }`. | Affected rows. |
+| `orderBy` | Columns and dot-paths, optionally with `' asc'` or `' desc'`. | – |
+| `insert`, `upsert` | CAP's own entry type, including nested compositions. | CAP's `InsertResult` / affected rows. |
+| `update` | CAP's own type for `UPDATE.set`, so values may be operators like `{ '-=': 1 }`. | Affected rows. |
 | `getByPK`, `deleteByPK` | – (scalar or composite key object) | Entity or `undefined` / affected rows. |
-| `orderBy`, `groupBy`, `search`, `inline` | Not checked yet; plain strings and CQN as in CAP. | – |
+| `select` | The same options as `get`. | CAP's own `SELECT`, for everything else. |
 
 | Runtime | Tested in CI |
 | --- | --- |
@@ -126,19 +127,17 @@ await cds.tx(async (tx) => {
 | `where` | `WhereClause<T>` | Filter; keys are columns of the entity. |
 | `columns` | `DotPath<T>[]` | Projection; narrows the return type. |
 | `expand` | `ExpandStatement[]` | Load associations; narrows the return type. |
-| `having` | `WhereClause<T>` | Filter groups, with `groupBy`. |
-| `groupBy` | `string \| string[]` | Group by columns. |
-| `orderBy` | `string \| string[]` | Sort; append `' desc'` for descending. |
+| `orderBy` | `OrderBy<T> \| OrderBy<T>[]` | Sort by columns or dot-paths; append `' desc'` for descending. |
 | `limit` | `number` | Maximum number of rows. |
 | `skip` | `number` | Rows to skip. Needs `limit`; without it `get` throws instead of ignoring it. |
 | `search` | `string \| string[]` | CAP's full-text search over the searchable columns. |
 | `distinct` | `boolean` | Remove duplicate rows. |
 | `localized` | `boolean` | Read translated texts for the user's locale. |
-| `inline` | `InlineStatement \| InlineStatement[]` | Flatten association fields into the row (`author_name`). |
 | `forUpdate` | `boolean \| ForUpdateOptions` | `SELECT … FOR UPDATE`. SQLite ignores it; HANA and PostgreSQL lock. |
 
-`expand` and `inline` select all scalar columns (`*`) plus the association; `columns` is not
-combined with them.
+`expand` selects all scalar columns (`*`) plus the association; `columns` is not combined with it.
+Options that change the shape of a row (`groupBy`, `having`, `inline`, aggregates) are left out,
+because the return type could not follow them. Build those on `select`.
 
 ### Projections
 
@@ -161,17 +160,34 @@ rows[0].genre;        // ✗ compile error: genre was not expanded
 await books.get({ expand: [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }] });
 ```
 
-### OR conditions
+### OR and AND
 
-`getOr` returns rows that match any branch. `baseWhere` is ANDed with every branch, also when a
-branch filters on the same column.
+`where` takes CAP's own `or` and `and` keys. They read as in CAP: the keys before `or` are ANDed,
+and `and` puts its object in parentheses.
 
 ```ts
+// author_ID = 1 OR author_ID = 3
+await books.get({ where: { author_ID: 1, or: { author_ID: 3 } } });
+
 // genre_ID = 2 AND (author_ID = 1 OR author_ID = 3)
-await books.getOr({
-  branches: [{ author_ID: 1 }, { author_ID: 3 }],
-  baseWhere: { genre_ID: 2 },
-});
+await books.get({ where: { genre_ID: 2, and: { author_ID: 1, or: { author_ID: 3 } } } });
+```
+
+Every level needs a column of its own. CAP turns a bare `{ or: … }` into invalid SQL, so the types
+reject it and TypedCQL throws.
+
+### Anything else: `select`
+
+`select` builds the query `get` would run and returns it without running it. It is CAP's own
+`SELECT`, so `groupBy`, `having`, aggregates, `inline` and tagged templates work as in CAP, with
+CAP's types.
+
+```ts
+const query = books.select({ where: { stock: { '>': 0 } } })
+  .columns('author_ID', 'count(*) as books')
+  .groupBy('author_ID');
+
+await srv.run(query); // through a service; `await query` runs on cds.db
 ```
 
 ## ✏️ Writing
@@ -179,8 +195,7 @@ await books.getOr({
 ```ts
 await books.insert({ ID: 1, title: 'Dune' });
 await books.insert([{ ID: 1, title: 'Dune' }, { ID: 2, title: 'Foundation' }]);
-await books.insert(['ID', 'title'], [1, 'Dune']);
-await books.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']]);
+await books.insert({ ID: 3, title: 'Emma', chapters: [{ ID: 1, title: 'Volume I' }] }); // deep
 
 await books.update({ ID: 1 }, { stock: { '-=': 1 } }); // also '+=', '*=', '/=', '%='
 ```
@@ -196,9 +211,11 @@ if ((await books.update({ ID: 1 }, { stock: 0 })) === 0) throw new Error('Book 1
 `results`. `insert([])` returns an empty result without a database call; CAP's own empty insert
 returns a result that is not iterable and reports one affected row.
 
-> [!WARNING]
-> Like CAP, `update({}, …)` and `delete({})` have no filter and change every row. Build the where
-> object carefully when its values come from input.
+> [!IMPORTANT]
+> `update` and `delete` need a where object with at least one column. CAP runs `{}` on every row,
+> so the types reject it and TypedCQL throws. To change every row on purpose, use CAP directly:
+> `DELETE.from(Books)`. A key whose value is `undefined` (`{ ID: undefined }`) matches no row,
+> as in CAP.
 
 ## ❓ How it works and its limits
 
@@ -216,6 +233,11 @@ returns a result that is not iterable and reports one affected row.
 - **Values are not checked against column types.** `where: { stock: 'many' }` compiles; CAP and the
   database decide.
 - **Type definitions** come from `@cap-js/cds-types`, which TypeScript CAP projects already have.
+  It is an optional peer dependency: plain JavaScript projects don't need it.
+- **Only what CAP doesn't type yet.** cds-types already checks `INSERT` entries and `UPDATE` data
+  and types plain reads, so TypedCQL reuses those types. It adds checked where keys, `orderBy`,
+  narrowed projections and expands, and numeric results for writes. The type tests pin what
+  cds-types leaves out, so a gap that closes in a new version shows up as a failing test.
 
 ## 🤝 Contributing
 
