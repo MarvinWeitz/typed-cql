@@ -96,6 +96,12 @@ describe('get', () => {
     expect(stocks).toEqual([...stocks].sort((a, b) => (a ?? 0) - (b ?? 0)));
   });
 
+  it('orders results by a dot-path through an association', async () => {
+    const result = await books().get({ columns: ['ID', 'author.name'], orderBy: 'author.name desc' });
+    const names = result.map(b => b.author_name);
+    expect(names).toEqual([...names].sort().reverse());
+  });
+
   it('orders results by multiple columns', async () => {
     const result = await books().get({ orderBy: ['author_ID asc', 'stock desc'] });
     for (let i = 1; i < result.length; i++) {
@@ -426,68 +432,31 @@ describe('localized', () => {
 });
 
 // ---------------------------------------------------------------------------
-// groupBy / having
+// select — CAP's own query, for what the options leave out
 // ---------------------------------------------------------------------------
 
-describe('groupBy', () => {
-  it('groups by a single column', async () => {
-    const result = await books().get({ groupBy: 'author_ID', columns: ['author_ID'] });
-    const authorIds = result.map((r: any) => r.author_ID).sort();
-    expect(authorIds).toEqual([1, 2, 3]);
+describe('select', () => {
+  it('builds the same query get runs', async () => {
+    const query = books().select({ where: { author_ID: 1 }, orderBy: 'ID', columns: ['ID'] });
+    expect(await cds.db.run(query)).toEqual(await books().get({ where: { author_ID: 1 }, orderBy: 'ID', columns: ['ID'] }));
   });
 
-  it('groups by multiple columns', async () => {
-    const result = await books().get({ groupBy: ['author_ID', 'genre_ID'], columns: ['author_ID', 'genre_ID'] });
-    expect(result.length).toBeGreaterThan(0);
-    // Each author_ID+genre_ID combination is unique in the result
-    const keys = result.map((r: any) => `${r.author_ID}:${r.genre_ID}`);
-    expect(new Set(keys).size).toBe(keys.length);
+  it('takes groupBy and having from CAP', async () => {
+    const query = books().select({ where: { stock: { '>': 0 } } })
+      .columns('author_ID', 'count(*) as books')
+      .groupBy('author_ID')
+      .having('count(*) >', 1);
+    expect(await cds.db.run(query)).toEqual([{ author_ID: 1, books: 2 }]);
   });
 
-  it('having filters groups', async () => {
-    // author_ID 1 has 2 books; filter to only groups with more than 1 book
-    const result = await books().get({
-      groupBy: 'author_ID',
-      columns: ['author_ID'],
-      having: { author_ID: 1 },
-    });
-    expect(result).toHaveLength(1);
-    expect((result[0] as any).author_ID).toBe(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// inline
-// ---------------------------------------------------------------------------
-
-describe('inline', () => {
-  it('merges association fields into the parent row', async () => {
-    const result = await books().get({
-      inline: [{ ref: ['author'], inline: ['*'] }],
-      where: { ID: 1 },
-    });
-    expect(result[0]).toHaveProperty('author_name', 'Frank Herbert');
-    expect(result[0]).not.toHaveProperty('author');
+  it('takes inline from CAP', async () => {
+    const query = books().select({ where: { ID: 1 } }).columns`ID, author.{ name }`;
+    const [row] = await cds.db.run(query);
+    expect(row).toHaveProperty('author_name', 'Frank Herbert');
   });
 
-  it('inlines multiple associations', async () => {
-    const result = await books().get({
-      inline: [
-        { ref: ['author'], inline: ['*'] },
-        { ref: ['genre'], inline: ['*'] },
-      ],
-      where: { ID: 1 },
-    });
-    expect(result[0]).toHaveProperty('author_name', 'Frank Herbert');
-    expect(result[0]).toHaveProperty('genre_name');
-  });
-
-  it('getOne with inline returns merged fields', async () => {
-    const result = await books().getOne({
-      inline: [{ ref: ['author'], inline: ['*'] }],
-      where: { ID: 1 },
-    });
-    expect(result).toHaveProperty('author_name', 'Frank Herbert');
+  it('runs on cds.db when awaited', async () => {
+    expect(await books().select({ where: { ID: 1 }, columns: ['title'] })).toEqual([{ title: 'Dune' }]);
   });
 });
 
@@ -549,59 +518,48 @@ describe('count', () => {
 });
 
 // ---------------------------------------------------------------------------
-// getOr
+// where with or / and — CAP's own connectives
 // ---------------------------------------------------------------------------
 
-describe('getOr', () => {
-  it('returns all rows when branches and baseWhere are empty', async () => {
-    expect(await books().getOr({ branches: [] })).toHaveLength(4);
+describe('where with or and and', () => {
+  it('returns rows matching either side of or', async () => {
+    const result = await books().get({ where: { author_ID: 1, or: { author_ID: 3 } } });
+    expect(result.map(b => b.author_ID).sort()).toEqual([1, 1, 3]);
   });
 
-  it('applies baseWhere alone when branches is empty', async () => {
-    const result = await books().getOr({ branches: [], baseWhere: { author_ID: 1 } });
-    expect(result).toHaveLength(2);
-    expect(result.every(b => b.author_ID === 1)).toBe(true);
-  });
-
-  it('returns rows matching any branch', async () => {
-    const result = await books().getOr({ branches: [{ author_ID: 1 }, { author_ID: 3 }] });
-    expect(result).toHaveLength(3);
-    expect(result.map(b => b.author_ID)).toEqual(expect.arrayContaining([1, 1, 3]));
-  });
-
-  it('applies baseWhere across all branches', async () => {
-    const result = await books().getOr({
-      branches: [{ author_ID: 1 }, { author_ID: 2 }],
-      baseWhere: { genre_ID: 2 },
-    });
-    expect(result).toHaveLength(3);
-  });
-
-  it('keeps baseWhere when a branch filters on the same column', async () => {
-    const result = await books().getOr({
-      branches: [{ author_ID: 1 }, { author_ID: 2 }],
-      baseWhere: { author_ID: 3 },
-    });
-    expect(result).toEqual([]);
-  });
-
-  it('ANDs every column of a branch and the baseWhere', async () => {
-    const result = await books().getOr({
-      branches: [{ author_ID: 1, stock: 10 }, { ID: 3 }],
-      baseWhere: { genre_ID: 2 },
-    });
+  it('reads { a, b, or: { c } } as (a AND b) OR c, like CAP', async () => {
+    const result = await books().get({ where: { author_ID: 1, stock: 10, or: { ID: 3 } } });
     expect(result.map(b => b.ID).sort()).toEqual([1, 3]);
   });
 
-  it('treats an empty branch as matching every row of baseWhere', async () => {
-    expect(await books().getOr({ branches: [{}, { ID: 1 }] })).toHaveLength(4);
-    const result = await books().getOr({ branches: [{ ID: 1 }, {}], baseWhere: { author_ID: 1 } });
-    expect(result.map(b => b.ID).sort()).toEqual([1, 2]);
+  it('groups an and branch, so a base filter applies to every or branch', async () => {
+    const result = await books().get({ where: { genre_ID: 2, and: { author_ID: 1, or: { author_ID: 2 } } } });
+    expect(result).toHaveLength(3);
+  });
+
+  it('keeps the base filter when a branch uses the same column', async () => {
+    const result = await books().get({ where: { author_ID: 3, and: { author_ID: 1, or: { author_ID: 2 } } } });
+    expect(result).toEqual([]);
   });
 
   it('supports in-lists and operator objects in branches', async () => {
-    const result = await books().getOr({ branches: [{ ID: [1, 2] }, { stock: { '<': 4 } }] });
+    const result = await books().get({ where: { ID: [1, 2], or: { stock: { '<': 4 } } } });
     expect(result.map(b => b.ID).sort()).toEqual([1, 2, 4]);
+  });
+
+  it('works in count, update and delete', async () => {
+    expect(await books().count({ ID: 1, or: { ID: 2 } })).toBe(2);
+    expect(await books().update({ ID: 1, or: { ID: 2 } }, { stock: 0 })).toBe(2);
+    expect(await books().delete({ ID: 1, or: { ID: 2 } })).toBe(2);
+    expect(await books().count()).toBe(2);
+  });
+
+  it('rejects a level with only or, which CAP turns into invalid SQL', async () => {
+    // @ts-expect-error the types reject a bare `or` as well
+    await expect(books().count({ or: { ID: 1 } })).rejects.toThrow(/needs a column next to `or`/);
+    // @ts-expect-error the types reject an empty branch as well
+    await expect(books().delete({ ID: 1, or: {} })).rejects.toThrow(/needs a column next to `or`/);
+    expect(await books().count()).toBe(4);
   });
 });
 
@@ -628,19 +586,6 @@ describe('insert', () => {
   it('inserts a new author', async () => {
     await authors().insert({ ID: 10, name: 'Arthur C. Clarke', dateOfBirth: '1917-12-16' });
     expect((await authors().getByPK(10))?.name).toBe('Arthur C. Clarke');
-  });
-
-  it('inserts using columns + single value row', async () => {
-    await books().insert(['ID', 'title', 'stock', 'author_ID', 'genre_ID'], [10, 'Children of Dune', 7, 1, 2]);
-    expect((await books().getByPK(10))?.title).toBe('Children of Dune');
-  });
-
-  it('inserts using columns + multiple value rows', async () => {
-    await books().insert(
-      ['ID', 'title', 'stock', 'author_ID', 'genre_ID'],
-      [[11, 'God Emperor of Dune', 4, 1, 2], [12, 'Heretics of Dune', 2, 1, 2]],
-    );
-    expect(await books().count()).toBe(6);
   });
 
   it('returns CAP\'s InsertResult with affectedRows and inserted keys', async () => {
@@ -684,20 +629,6 @@ describe('upsert', () => {
     expect((await books().getByPK(30))?.title).toBe('New Book');
   });
 
-  it('upserts using columns + single value row', async () => {
-    await books().upsert(['ID', 'title', 'stock', 'author_ID', 'genre_ID'], [20, 'Chapterhouse: Dune', 6, 1, 2]);
-    expect((await books().getByPK(20))?.title).toBe('Chapterhouse: Dune');
-  });
-
-  it('upserts using columns + multiple value rows', async () => {
-    await books().upsert(
-      ['ID', 'title', 'stock', 'author_ID', 'genre_ID'],
-      [[1, 'Dune', 50, 1, 2], [30, 'New Book', 1, 2, 2]],
-    );
-    expect((await books().getByPK(1))?.stock).toBe(50);
-    expect((await books().getByPK(30))?.title).toBe('New Book');
-  });
-
   it('returns the number of affected rows', async () => {
     const affected = await books().upsert([
       { ID: 1, title: 'Dune', stock: 50, author_ID: 1, genre_ID: 2 },
@@ -737,6 +668,16 @@ describe('update', () => {
   it('returns the number of updated rows', async () => {
     expect(await books().update({ author_ID: 1 }, { stock: 0 })).toBe(2);
     expect(await books().update({ ID: 999 }, { stock: 0 })).toBe(0);
+  });
+
+  it('throws on an empty where instead of updating every row', async () => {
+    // @ts-expect-error the types reject {} as well
+    await expect(books().update({}, { stock: 0 })).rejects.toThrow(/`update` needs a where clause/);
+    expect(await books().count({ stock: 0 })).toBe(0);
+  });
+
+  it('updates nothing for an undefined key value, as CAP does', async () => {
+    expect(await books().update({ ID: undefined }, { stock: 0 })).toBe(0);
   });
 });
 
@@ -784,6 +725,17 @@ describe('delete', () => {
   it('returns the number of deleted rows', async () => {
     expect(await books().delete({ author_ID: 1 })).toBe(2);
     expect(await books().deleteByPK(999)).toBe(0);
+  });
+
+  it('throws on an empty where instead of deleting every row', async () => {
+    // @ts-expect-error the types reject {} as well
+    await expect(books().delete({})).rejects.toThrow(/`delete` needs a where clause/);
+    expect(await books().count()).toBe(4);
+  });
+
+  it('deletes nothing for an undefined key value, as CAP does', async () => {
+    expect(await books().delete({ ID: undefined })).toBe(0);
+    expect(await books().count()).toBe(4);
   });
 });
 
@@ -844,5 +796,9 @@ describe('queryApi (service routing)', () => {
       expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
     });
   });
-});
 
+  it('runs a select() query through the service, so its handlers apply', async () => {
+    const rows = await srv.run(viaService().select({ where: { ID: 1 } }));
+    expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
+  });
+});

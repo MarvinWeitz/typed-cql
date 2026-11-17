@@ -1,5 +1,5 @@
 /**
- * Global test setup: mock CAP ambient globals and cds.db so the TypedCQL
+ * Global test setup: mock CAP's `cds.ql` builders and cds.db so the TypedCQL
  * can be exercised without a real CAP runtime.
  *
  * Each CAP statement builder (`SELECT.from(...)`, `INSERT.into(...).entries(...)`, …)
@@ -34,27 +34,14 @@ const deleteQuery = makeQuery('DELETE');
 // Expose the queries so tests can inspect / reset them.
 export const queries = { selectQuery, insertQuery, upsertQuery, updateQuery, deleteQuery };
 
-// CAP ambient globals injected into the global scope.
-(globalThis as Record<string, unknown>).SELECT = Object.assign(
-  (..._args: unknown[]) => selectQuery,
-  { from: (..._args: unknown[]) => selectQuery },
-);
-(globalThis as Record<string, unknown>).INSERT = Object.assign(
-  (..._args: unknown[]) => insertQuery,
-  { into: (..._args: unknown[]) => insertQuery },
-);
-(globalThis as Record<string, unknown>).UPSERT = Object.assign(
-  (..._args: unknown[]) => upsertQuery,
-  { into: (..._args: unknown[]) => upsertQuery },
-);
-(globalThis as Record<string, unknown>).UPDATE = Object.assign(
-  (..._args: unknown[]) => updateQuery,
-  { entity: (..._args: unknown[]) => updateQuery },
-);
-(globalThis as Record<string, unknown>).DELETE = Object.assign(
-  (..._args: unknown[]) => deleteQuery,
-  { from: (..._args: unknown[]) => deleteQuery },
-);
+// Stand-ins for CAP's builders on `cds.ql`, which TypedCQL uses instead of the globals.
+export const mockQl = {
+  SELECT: { from: (..._args: unknown[]) => selectQuery },
+  INSERT: { into: (..._args: unknown[]) => insertQuery },
+  UPSERT: { into: (..._args: unknown[]) => upsertQuery },
+  UPDATE: { entity: (..._args: unknown[]) => updateQuery },
+  DELETE: { from: (..._args: unknown[]) => deleteQuery },
+};
 
 // Mock cds module — vi.mock hoisting won't work from setup files, so we monkey-patch
 // the module cache after the fact. Tests that need a specific cds.db.run result
@@ -63,5 +50,5 @@ export const mockCdsDb = { run: vi.fn() };
 export const mockCdsEnv: { query?: { limit?: { max?: number } } } = {};
 
 vi.mock('@sap/cds', () => ({
-  default: { db: mockCdsDb, get env() { return mockCdsEnv; } },
+  default: { db: mockCdsDb, ql: mockQl, get env() { return mockCdsEnv; } },
 }));

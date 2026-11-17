@@ -22,7 +22,11 @@
     "test:watch": "vitest"
   },
   "peerDependencies": {
+    "@cap-js/cds-types": ">=0.20.0",
     "@sap/cds": ">=9"
+  },
+  "peerDependenciesMeta": {
+    "@cap-js/cds-types": { "optional": true }
   },
   "devDependencies": {
     "@cap-js/cds-test": "1.0.2",

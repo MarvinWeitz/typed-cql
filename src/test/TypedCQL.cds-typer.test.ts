@@ -9,19 +9,8 @@ function makeRepo<T>(Plural: new (...args: never[]) => T[]) {
 
 const makeBookRepo = () => new TypedCQL(Books);
 
-// Importing @cds-models triggers real @sap/cds which overwrites globals with
-// non-writable getters. Restore stubs before each test.
 beforeEach(() => {
   vi.clearAllMocks();
-
-  const define = (name: string, value: unknown) =>
-    Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
-
-  define('SELECT', Object.assign((..._args: unknown[]) => queries.selectQuery, { from: () => queries.selectQuery }));
-  define('INSERT', Object.assign((..._args: unknown[]) => queries.insertQuery, { into: () => queries.insertQuery }));
-  define('UPSERT', Object.assign((..._args: unknown[]) => queries.upsertQuery, { into: () => queries.upsertQuery }));
-  define('UPDATE', Object.assign((..._args: unknown[]) => queries.updateQuery, { entity: () => queries.updateQuery }));
-  define('DELETE', Object.assign((..._args: unknown[]) => queries.deleteQuery, { from: () => queries.deleteQuery }));
 });
 
 // ---------------------------------------------------------------------------

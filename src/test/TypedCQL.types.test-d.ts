@@ -9,7 +9,8 @@ import { describe, it } from 'vitest';
 import { expectTypeOf } from 'expect-type';
 import { Author, Authors, Book, Books, Cover, Covers } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
-import type { PK, WhereClause, SelectOptions, OrWhereOptions, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, InlineStatement, UpdateData, ScalarValue } from '../types';
+import cds from '@sap/cds';
+import type { PK, WhereClause, NonEmptyWhereClause, SelectOptions, InsertEntry, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, OrderBy, UpdateData } from '../types';
 
 // Constructed exactly as the README shows: the entity type is inferred from the cds-typer class.
 const repo = new TypedCQL(Books);
@@ -139,14 +140,6 @@ describe('return types', () => {
     expectTypeOf(repo.get({ localized: true })).resolves.toEqualTypeOf<Book[]>();
   });
 
-  it('get with groupBy returns Book[]', () => {
-    expectTypeOf(repo.get({ groupBy: 'author_ID' })).resolves.toEqualTypeOf<Book[]>();
-  });
-
-  it('get with having returns Book[]', () => {
-    expectTypeOf(repo.get({ having: { author_ID: 1 } })).resolves.toEqualTypeOf<Book[]>();
-  });
-
   it('get with forUpdate returns Book[]', () => {
     expectTypeOf(repo.get({ forUpdate: true })).resolves.toEqualTypeOf<Book[]>();
   });
@@ -179,39 +172,12 @@ describe('return types', () => {
     expectTypeOf(repo.count({ author_ID: 1 })).resolves.toEqualTypeOf<number>();
   });
 
-  it('getOr returns Book[]', () => {
-    expectTypeOf(repo.getOr({ branches: [] })).resolves.toEqualTypeOf<Book[]>();
-  });
-
   it('insert with entries returns InsertResult<Book>', () => {
     expectTypeOf(repo.insert({ title: 'Dune' })).resolves.toEqualTypeOf<InsertResult<Book>>();
   });
 
-  it('insert with columns+values returns InsertResult<Book>', () => {
-    expectTypeOf(repo.insert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<InsertResult<Book>>();
-  });
-
-  it('insert with columns+rows returns InsertResult<Book>', () => {
-    expectTypeOf(repo.insert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<InsertResult<Book>>();
-  });
-
-  it('insert and upsert reject column names the entity does not have', () => {
-    // @ts-expect-error 'nope' is not a column of Book
-    void repo.insert(['ID', 'nope'], [1, 'x']);
-    // @ts-expect-error 'nope' is not a column of Book
-    void repo.upsert(['nope'], [[1]]);
-  });
-
   it('upsert with entries returns number', () => {
     expectTypeOf(repo.upsert({ title: 'Dune' })).resolves.toEqualTypeOf<number>();
-  });
-
-  it('upsert with columns+values returns number', () => {
-    expectTypeOf(repo.upsert(['ID', 'title'], [1, 'Dune'])).resolves.toEqualTypeOf<number>();
-  });
-
-  it('upsert with columns+rows returns number', () => {
-    expectTypeOf(repo.upsert(['ID', 'title'], [[1, 'Dune'], [2, 'Foundation']])).resolves.toEqualTypeOf<number>();
   });
 
   it('update with plain data returns number', () => {
@@ -267,8 +233,53 @@ describe('WhereClause<Book>', () => {
     expectTypeOf<{ title: string; stock: number }>().toExtend<WhereClause<Book>>();
   });
 
-  it('is a partial record over Book keys', () => {
-    expectTypeOf<WhereClause<Book>>().toEqualTypeOf<Partial<Record<Extract<keyof Book, string>, unknown>>>();
+  it('accepts {} for reads, meaning every row', () => {
+    void repo.get({ where: {} });
+    void repo.count({});
+  });
+
+  it('rejects keys that are not columns, also inside or/and', () => {
+    // @ts-expect-error 'stok' is not a column of Book
+    void repo.get({ where: { stok: 0 } });
+    // @ts-expect-error 'stok' is not a column of Book
+    void repo.get({ where: { stock: 0, or: { stok: 1 } } });
+    // @ts-expect-error 'stok' is not a column of Book
+    void repo.count({ stock: 0, and: { stok: 1 } });
+  });
+
+  it('accepts or/and with a column on each level, as CAP reads them', () => {
+    void repo.get({ where: { stock: 0, or: { stock: 1 } } });
+    void repo.get({ where: { stock: 0, and: { title: 'Dune', or: { title: 'Emma' } } } });
+    void repo.delete({ stock: 0, or: { ID: 1 } });
+  });
+
+  it('rejects a level with only or/and, which CAP turns into invalid SQL', () => {
+    // @ts-expect-error `or` needs a column next to it
+    void repo.get({ where: { or: { stock: 1 } } });
+    // @ts-expect-error an empty `or` branch
+    void repo.get({ where: { stock: 0, or: {} } });
+    // @ts-expect-error `and` needs a column next to it
+    void repo.count({ and: { stock: 1 } });
+  });
+});
+
+describe('NonEmptyWhereClause<Book> on update and delete', () => {
+  it('rejects {}, which CAP would run on every row', () => {
+    // @ts-expect-error update needs at least one column
+    void repo.update({}, { stock: 0 });
+    // @ts-expect-error delete needs at least one column
+    void repo.delete({});
+  });
+
+  it('rejects a where object whose type may be empty', () => {
+    const maybeEmpty: WhereClause<Book> = {};
+    // @ts-expect-error the type allows {}
+    void repo.delete(maybeEmpty);
+  });
+
+  it('is what update and delete take', () => {
+    expectTypeOf(repo.delete).parameter(0).toEqualTypeOf<NonEmptyWhereClause<Book>>();
+    expectTypeOf(repo.update).parameter(0).toEqualTypeOf<NonEmptyWhereClause<Book>>();
   });
 });
 
@@ -281,32 +292,30 @@ describe('SelectOptions<Book>', () => {
     expectTypeOf<SelectOptions<Book>['columns']>().toEqualTypeOf<DotPath<Book>[] | undefined>();
   });
 
+  it('leaves out the options that change the shape of a row', () => {
+    // @ts-expect-error groupBy is built on select(), not passed to get()
+    void repo.get({ groupBy: 'author_ID' });
+    // @ts-expect-error having is built on select()
+    void repo.get({ having: { author_ID: 1 } });
+    // @ts-expect-error inline is built on select(); expand is the typed alternative
+    void repo.get({ inline: [{ ref: ['author'], inline: ['*'] }] });
+  });
+
+  it('orderBy takes columns and dot-paths, optionally with a direction', () => {
+    expectTypeOf<SelectOptions<Book>['orderBy']>().toEqualTypeOf<OrderBy<Book> | OrderBy<Book>[] | undefined>();
+    void repo.get({ orderBy: ['author.name', 'title desc', 'stock asc'] });
+    // @ts-expect-error 'titel' is not a column of Book
+    void repo.get({ orderBy: 'titel' });
+    // @ts-expect-error the direction is 'asc' or 'desc'
+    void repo.get({ orderBy: 'title down' });
+  });
+
   it('distinct is an optional boolean', () => {
     expectTypeOf<SelectOptions<Book>['distinct']>().toEqualTypeOf<boolean | undefined>();
   });
 
   it('localized is an optional boolean', () => {
     expectTypeOf<SelectOptions<Book>['localized']>().toEqualTypeOf<boolean | undefined>();
-  });
-
-  it('groupBy is an optional string or string array', () => {
-    expectTypeOf<SelectOptions<Book>['groupBy']>().toEqualTypeOf<string | string[] | undefined>();
-  });
-
-  it('having is an optional WhereClause', () => {
-    expectTypeOf<SelectOptions<Book>['having']>().toEqualTypeOf<WhereClause<Book> | undefined>();
-  });
-
-  it('inline is an optional InlineStatement or InlineStatement array', () => {
-    expectTypeOf<SelectOptions<Book>['inline']>().toEqualTypeOf<InlineStatement | InlineStatement[] | undefined>();
-  });
-
-  it('InlineStatement ref is a single-element string tuple', () => {
-    expectTypeOf<InlineStatement['ref']>().toEqualTypeOf<[string]>();
-  });
-
-  it('InlineStatement inline is an array of * or ref objects', () => {
-    expectTypeOf<InlineStatement['inline']>().toEqualTypeOf<Array<'*' | { ref: [string] }>>();
   });
 
   it('forUpdate is an optional boolean or ForUpdateOptions', () => {
@@ -333,20 +342,6 @@ describe('SelectOptions<Book>', () => {
   it('limit and skip are optional numbers', () => {
     expectTypeOf<SelectOptions<Book>['limit']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<SelectOptions<Book>['skip']>().toEqualTypeOf<number | undefined>();
-  });
-
-  it('orderBy is an optional string or string array', () => {
-    expectTypeOf<SelectOptions<Book>['orderBy']>().toEqualTypeOf<string | string[] | undefined>();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// search — return type unchanged
-// ---------------------------------------------------------------------------
-
-describe('search', () => {
-  it('get with search returns full entity array', () => {
-    expectTypeOf(repo.get({ search: 'Dune' })).resolves.toEqualTypeOf<Book[]>();
   });
 
   it('get with search and columns returns narrowed array', () => {
@@ -460,26 +455,93 @@ describe('UpdateData<Book>', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ScalarValue
+// insert and upsert reuse CAP's entry type
 // ---------------------------------------------------------------------------
 
-describe('ScalarValue', () => {
-  it('accepts number', () => { expectTypeOf<number>().toExtend<ScalarValue>(); });
-  it('accepts string', () => { expectTypeOf<string>().toExtend<ScalarValue>(); });
-  it('accepts boolean', () => { expectTypeOf<boolean>().toExtend<ScalarValue>(); });
-  it('accepts null', () => { expectTypeOf<null>().toExtend<ScalarValue>(); });
+describe('InsertEntry<Book>', () => {
+  it('rejects keys that are not columns', () => {
+    // @ts-expect-error 'titel' is not a column of Book
+    void repo.insert({ titel: 'Dune' });
+    // @ts-expect-error 'titel' is not a column of Book
+    void repo.upsert([{ ID: 1, titel: 'Dune' }]);
+  });
+
+  it('accepts nested compositions, as CAP does', () => {
+    void repo.insert({ ID: 1, title: 'Dune', chapters: [{ ID: 1, title: 'One' }] });
+  });
+
+  it('no longer has the column/value forms', () => {
+    // @ts-expect-error use CAP's INSERT.columns().rows() for that
+    void repo.insert(['ID', 'title'], [1, 'Dune']);
+    // @ts-expect-error use CAP's UPSERT.columns().rows() for that
+    void repo.upsert(['ID', 'title'], [[1, 'Dune']]);
+  });
+
+  it('is the element type of CAP\'s INSERT.entries', () => {
+    expectTypeOf<InsertEntry<Book>>().toEqualTypeOf<Parameters<cds.ql.INSERT<Book>['entries']>[0][number]>();
+  });
 });
 
 // ---------------------------------------------------------------------------
-// OrWhereOptions shape
+// select() hands out CAP's own query
 // ---------------------------------------------------------------------------
 
-describe('OrWhereOptions<Book>', () => {
-  it('branches is an array of WhereClause<Book>', () => {
-    expectTypeOf<OrWhereOptions<Book>['branches']>().toEqualTypeOf<WhereClause<Book>[]>();
+describe('select', () => {
+  it('returns CAP\'s SELECT, so its builder methods are available', () => {
+    expectTypeOf(repo.select()).toEqualTypeOf<cds.ql.SELECT<Book[]>>();
+    void repo.select({ where: { stock: 0 } }).columns('author_ID', 'count(*) as books').groupBy('author_ID');
   });
 
-  it('baseWhere is an optional WhereClause<Book>', () => {
-    expectTypeOf<OrWhereOptions<Book>['baseWhere']>().toEqualTypeOf<WhereClause<Book> | undefined>();
+  it('runs to Book[] through a QueryAPI, as CAP types a many-row SELECT', () => {
+    expectTypeOf(cds.db.run(repo.select())).resolves.toEqualTypeOf<Book[]>();
+  });
+
+  it('checks its options like get', () => {
+    // @ts-expect-error 'stok' is not a column of Book
+    void repo.select({ where: { stok: 0 } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The baseline: what @cap-js/cds-types checks on its own. If one of the gaps closes in a new
+// cds-types version, a line here fails to compile, and the matching TypedCQL feature can go.
+// ---------------------------------------------------------------------------
+
+describe('CAP without TypedCQL', () => {
+  const { SELECT, INSERT, UPDATE, DELETE } = cds.ql;
+
+  it('already checks INSERT entries and UPDATE data, so TypedCQL reuses those types', () => {
+    // @ts-expect-error cds-types rejects 'titel'
+    void INSERT.into(Books).entries({ titel: 'Dune' });
+    // @ts-expect-error cds-types rejects 'stok'
+    void UPDATE.entity(Books).set({ stok: 1 });
+    void UPDATE.entity(Books).set({ stock: { '-=': 1 } });
+  });
+
+  it('already types plain and single-row reads', () => {
+    expectTypeOf(SELECT.from(Books)).resolves.toEqualTypeOf<Books>();
+    expectTypeOf(SELECT.one.from(Books)).resolves.toEqualTypeOf<Book | null | undefined>();
+  });
+
+  it('does not check where keys (TypedCQL does)', () => {
+    void SELECT.from(Books).where({ stok: 0 });
+    void DELETE.from(Books).where({ stok: 0 });
+  });
+
+  it('does not narrow projections (TypedCQL columns and expand do)', () => {
+    expectTypeOf(SELECT.from(Books).columns('ID')).resolves.toEqualTypeOf<Books>();
+  });
+
+  it('does not check orderBy (TypedCQL does)', () => {
+    void SELECT.from(Books).orderBy('titel');
+  });
+
+  it('does not type what UPDATE and DELETE return (TypedCQL returns number)', () => {
+    expectTypeOf(UPDATE.entity(Books).set({ stock: 1 })).resolves.toBeAny();
+    expectTypeOf(DELETE.from(Books).where({ ID: 1 })).resolves.toBeAny();
+  });
+
+  it('accepts an empty where on DELETE (TypedCQL does not)', () => {
+    void DELETE.from(Books).where({});
   });
 });

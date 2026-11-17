@@ -18,7 +18,7 @@ it only builds CQL and runs it on `cds.db` or on the `QueryAPI` passed to the co
 | `src/types.ts` | All type-level logic: `WhereClause`, `DotPath`, `FlattenDotPaths`, expand validation, `PickAssociations`. |
 | `src/test/cap-project/` | Small CAP bookshop (schema, service, CSV data) used by the integration tests. |
 | `src/test/globalSetup.ts` | Runs `cds-typer` into `src/test/@cds-models/` (ignored by Git) before the tests. |
-| `src/test/TypedCQL.cds-typer.test.ts` | `unit` suite: CAP globals mocked, checks the queries built. |
+| `src/test/TypedCQL.cds-typer.test.ts` | `unit` suite: `cds.ql` and `cds.db` mocked, checks the queries built. |
 | `src/test/TypedCQL.integration.test.ts` | `integration` suite: real `@sap/cds` on in-memory SQLite. |
 | `src/test/TypedCQL.types.test-d.ts` | `types` suite: compile-time assertions with `expect-type`, checked with `tsconfig.test.json`. |
 

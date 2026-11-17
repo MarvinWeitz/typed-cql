@@ -1,14 +1,38 @@
+import type { ql } from '@sap/cds';
+
 /**
  * A CAP primary key value. Matches the `PK` type used internally by `@sap/cds`.
  * Scalar for single-key entities; object for composite keys, e.g. `{ ID: 1, locale: 'en' }`.
  */
 export type PK = number | string | object;
 
+/** The property names of `T`, which is what CAP accepts as keys in a where object. */
+type Columns<T> = Extract<keyof T, string>;
+
 /**
- * A plain object whose keys are a subset of entity property names
- * and whose values can be anything (CQL handles the comparison).
+ * A CAP where object with at least one column, for example `{ stock: 0 }` or
+ * `{ status: 'open', or: { status: 'pending' } }`.
+ *
+ * Keys are columns of the entity; values go to CAP as they are (`=`, `in` lists, `null`,
+ * `{ '>': 3 }`). `or` and `and` work as in CAP: `{ a, b, or: { c } }` is `(a AND b) OR c`, and
+ * `{ a, and: { b, or: { c } } }` is `a AND (b OR c)`. Each level needs a column of its own,
+ * because CAP turns a bare `{ or: … }` into invalid SQL.
  */
-export type WhereClause<T> = Partial<Record<Extract<keyof T, string>, unknown>>;
+export type NonEmptyWhereClause<T> = {
+  [K in Columns<T>]: { [P in K]: unknown } & { [P in Exclude<Columns<T>, K>]?: unknown };
+}[Columns<T>] & {
+  and?: NonEmptyWhereClause<T>;
+  or?: NonEmptyWhereClause<T>;
+};
+
+/** An empty where object, which matches every row. */
+type NoFilter<T> = { [K in Columns<T> | 'and' | 'or']?: never };
+
+/**
+ * A CAP where object for reads: a {@link NonEmptyWhereClause}, or `{}` for every row.
+ * `update` and `delete` take a {@link NonEmptyWhereClause} instead.
+ */
+export type WhereClause<T> = NonEmptyWhereClause<T> | NoFilter<T>;
 
 /**
  * Value types cds-typer emits for columns, as opposed to associations: strings (also dates and
@@ -88,6 +112,9 @@ type Join<S extends string, Sep extends string> =
 // SelectOptions
 // ---------------------------------------------------------------------------
 
+/** A sort term: a column or dot-path, optionally with a direction, e.g. `'title desc'`. */
+export type OrderBy<T> = DotPath<T> | `${DotPath<T>} ${'asc' | 'desc'}`;
+
 /**
  * Options for pessimistic locking via `SELECT … FOR UPDATE`.
  * - `wait` — seconds to wait for the lock; omit to use the CAP default (`cds.env.sql.lock_acquire_timeout`).
@@ -109,7 +136,9 @@ export type ForUpdateOptions = {
  * dot-paths like `'author.name'`) so the return type can be narrowed.
  * Omit it (or omit `columns`) to get back the full entity type.
  *
- * All fields are optional — omitting `where` returns every row.
+ * All fields are optional — omitting `where` returns every row. The options leave out what
+ * changes the shape of a row (`groupBy`, `having`, `inline`); build those on
+ * {@link TypedCQL.select} instead.
  */
 export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   /** Remove duplicate rows from the result set. */
@@ -120,30 +149,13 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
    */
   localized?: boolean;
   /**
-   * Group results by one or more columns. Use with `having` to filter groups.
-   * @example ['author_ID']
-   * @example ['author_ID', 'genre_ID']
-   */
-  groupBy?: string | string[];
-  /**
-   * Filter on aggregated groups (applied after `groupBy`).
-   * Accepts the same shapes as `where`.
-   */
-  having?: WhereClause<T>;
-  /**
-   * Inline one or more associations directly into the parent row.
-   * Fields are merged with an underscore prefix, e.g. `author_name`.
-   * @example [{ ref: ['author'], inline: ['*'] }]
-   */
-  inline?: InlineStatement | InlineStatement[];
-  /**
    * Acquire a pessimistic exclusive lock (`SELECT … FOR UPDATE`).
    * Pass `true` for defaults, or an options object to control `wait`, `of`, and `ignoreLocked`.
    *
    * @see {@link ForUpdateOptions}
    */
   forUpdate?: boolean | ForUpdateOptions;
-  /** Filter conditions (ANDed together). */
+  /** Filter, as a CAP where object. Keys are columns of the entity; `or` and `and` nest. */
   where?: WhereClause<T>;
   /**
    * Columns to include. Accepts plain keys (`'ID'`) or dot-paths (`'author.name'`).
@@ -158,27 +170,14 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
    */
   search?: string | string[];
   /**
-   * Column(s) to sort by. Pass a string or multiple strings.
-   * Append ' desc' for descending order, e.g. `'createdAt desc'`.
+   * Column(s) to sort by: a column or dot-path, optionally followed by `' asc'` or `' desc'`.
+   * @example ['author.name', 'title desc']
    */
-  orderBy?: string | string[];
+  orderBy?: OrderBy<T> | OrderBy<T>[];
   /** Maximum number of rows to return. */
   limit?: number;
   /** Number of rows to skip before returning results. Requires `limit`; `get` throws without it. */
   skip?: number;
-};
-
-/**
- * Multiple independent `where` conditions joined with OR.
- * An optional `baseWhere` is ANDed into every branch.
- *
- * @example
- * // (status = 'open') OR (status = 'pending' AND priority = 'high')
- * { branches: [{ status: 'open' }, { status: 'pending', priority: 'high' }] }
- */
-export type OrWhereOptions<T> = {
-  branches: WhereClause<T>[];
-  baseWhere?: WhereClause<T>;
 };
 
 /**
@@ -195,30 +194,16 @@ export interface InsertResult<T> extends Iterable<Partial<T>> {
 }
 
 /**
- * Scalar primitive values usable in column/value INSERT forms.
- * Matches CAP's internal `primitive` type: `number | string | boolean | null`.
+ * One row for {@link TypedCQL.insert} and {@link TypedCQL.upsert}: CAP's own entry type, so
+ * compositions can be written deeply, as in `INSERT.entries`.
  */
-export type ScalarValue = number | string | boolean | null;
+export type InsertEntry<T> = Parameters<ql.INSERT<T>['entries']>[0][number];
 
 /**
- * QBE (Query-By-Example) operator expression for a single column in an UPDATE.
- * Allows arithmetic mutations: `{ stock: { '-=': 1 } }`.
+ * Data for {@link TypedCQL.update}: CAP's own type for `UPDATE.set`, so a value can be a plain
+ * value or an operator such as `{ '-=': 1 }`.
  */
-type QbeExpr<V> = { [op in '=' | '-=' | '+=' | '*=' | '/=' | '%=']?: V };
-
-/**
- * Data accepted by {@link TypedCQL.update}.
- * Each field may be a plain value or a QBE operator expression.
- *
- * @example
- * // plain assignment
- * { stock: 5 }
- * // arithmetic mutation
- * { stock: { '-=': 1 } }
- */
-export type UpdateData<T> = {
-  [K in keyof T]?: T[K] | QbeExpr<T[K]>;
-};
+export type UpdateData<T> = Parameters<ql.UPDATE<T>['set']>[0];
 
 // ---------------------------------------------------------------------------
 // Expand / association navigation types
@@ -260,18 +245,6 @@ export type PickConfig<T> = {
           ? PickConfig<Item>
           : PickConfig<U>
         : never);
-};
-
-/**
- * A single CAP inline statement targeting one association.
- * Inlining merges the association's fields directly into the parent row,
- * prefixed with the association name and an underscore (e.g. `author_name`).
- *
- * @example { ref: ['author'], inline: ['*'] }
- */
-export type InlineStatement = {
-  ref: [string];
-  inline: Array<'*' | { ref: [string] }>;
 };
 
 /**
