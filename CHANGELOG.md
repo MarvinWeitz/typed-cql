@@ -32,6 +32,6 @@ rename "Unreleased" to that version and the date.
   exported, so helpers around TypedCQL can name them.
 - An agent skill teaches Claude Code and other coding agents to set up typed-cql and to use its
   API. It ships in the package under `skills/typed-cql` and installs as a Claude Code plugin from
-  this repository.
+  the cbs marketplace.
 - Supports `@sap/cds` 9 and 10 on Node.js 22 or newer. `@cap-js/cds-types` is an optional peer
   dependency for the types.
