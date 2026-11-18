@@ -7,7 +7,7 @@
 
 import { describe, it } from 'vitest';
 import { expectTypeOf } from 'expect-type';
-import { Author, Authors, Book, Books, Cover, Covers } from './@cds-models/bookshop';
+import { Author, Authors, Book, BookTranslations, Books, Cover, Covers } from './@cds-models/bookshop';
 import { TypedCQL } from '../TypedCQL';
 import cds from '@sap/cds';
 import type { PK, WhereClause, NonEmptyWhereClause, SelectOptions, InsertEntry, InsertResult, PickAssociations, WithoutAssociations, DotPath, FlattenDotPaths, ResolveDotPath, ForUpdateOptions, OrderBy, UpdateData } from '../types';
@@ -506,6 +506,59 @@ describe('select', () => {
 // The baseline: what @cap-js/cds-types checks on its own. If one of the gaps closes in a new
 // cds-types version, a line here fails to compile, and the matching TypedCQL feature can go.
 // ---------------------------------------------------------------------------
+
+// The examples in the agent skill, so that the skill can't drift from the API.
+describe('examples in skills/typed-cql/SKILL.md', () => {
+  const books = new TypedCQL(Books);
+
+  it('reads', () => {
+    expectTypeOf(books.get({ where: { stock: 0 }, limit: 20 })).resolves.toEqualTypeOf<Book[]>();
+    expectTypeOf(books.getOne({ where: { title: 'Dune' } })).resolves.toEqualTypeOf<Book | undefined>();
+    void new TypedCQL(BookTranslations).getByPK({ book_ID: 1, locale: 'en' });
+    expectTypeOf(books.count({ stock: 0 })).resolves.toBeNumber();
+    void books.get({ orderBy: ['author.name', 'title desc'] });
+    void books.get({ limit: 20, skip: 40 });
+    void books.getByPK(1, [{ ref: ['author'], expand: ['*'] }]);
+  });
+
+  it('narrows columns and expands', async () => {
+    const [row] = await books.get({ columns: ['ID', 'author.name'] });
+    expectTypeOf(row.author_name).toEqualTypeOf<string | null | undefined>();
+    const [expanded] = await books.get({ expand: [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }] });
+    expectTypeOf(expanded).toHaveProperty('author');
+    // @ts-expect-error two association hops
+    void books.get({ columns: ['author.books.title'] });
+    // @ts-expect-error a bare association is not a column
+    void books.get({ columns: ['author'] });
+  });
+
+  it('filters', () => {
+    void books.get({ where: { ID: [1, 2, 3] } });
+    void books.get({ where: { author_ID: null } });
+    void books.get({ where: { stock: { '>': 3 } } });
+    void books.get({ where: { title: { like: '%Dune%' } } });
+    void books.get({ where: { author_ID: 1, or: { author_ID: 3 } } });
+    void books.get({ where: { genre_ID: 2, and: { author_ID: 1, or: { author_ID: 3 } } } });
+    // @ts-expect-error a level with only `or`
+    void books.get({ where: { or: { author_ID: 3 } } });
+  });
+
+  it('writes', () => {
+    void books.insert({ ID: 10, title: 'Children of Dune', stock: 7 });
+    void books.insert([{ ID: 11, title: 'A' }, { ID: 12, title: 'B' }]);
+    void books.insert({ ID: 13, title: 'Emma', chapters: [{ ID: 1, title: 'Volume I' }] });
+    expectTypeOf(books.upsert({ ID: 10, title: 'Children of Dune', stock: 6 })).resolves.toBeNumber();
+    expectTypeOf(books.update({ ID: 10 }, { stock: { '-=': 1 } })).resolves.toBeNumber();
+    expectTypeOf(books.delete({ stock: 0 })).resolves.toBeNumber();
+    expectTypeOf(books.deleteByPK(10)).resolves.toBeNumber();
+    // @ts-expect-error an empty where would delete every row
+    void books.delete({});
+  });
+
+  it('builds a grouped query with select', () => {
+    void books.select({ where: { stock: { '>': 0 } } }).columns('author_ID', 'count(*) as books').groupBy('author_ID');
+  });
+});
 
 describe('CAP without TypedCQL', () => {
   const { SELECT, INSERT, UPDATE, DELETE } = cds.ql;

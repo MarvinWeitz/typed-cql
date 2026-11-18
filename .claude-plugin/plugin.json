@@ -1,0 +1,18 @@
+{
+  "name": "typed-cql",
+  "description": "Teaches Claude Code to set up @cbs-consulting/typed-cql and to write typed CAP queries with it.",
+  "author": {
+    "name": "cbs Corporate Business Solutions Unternehmensberatung GmbH"
+  },
+  "homepage": "https://github.com/cbs-consulting/typed-cql#readme",
+  "repository": "https://github.com/cbs-consulting/typed-cql",
+  "license": "Apache-2.0",
+  "keywords": [
+    "sap",
+    "cap",
+    "cds",
+    "cql",
+    "cds-typer",
+    "typescript"
+  ]
+}

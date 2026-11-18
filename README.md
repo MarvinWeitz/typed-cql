@@ -217,6 +217,31 @@ returns a result that is not iterable and reports one affected row.
 > `DELETE.from(Books)`. A key whose value is `undefined` (`{ ID: undefined }`) matches no row,
 > as in CAP.
 
+## 🤖 Skill for coding agents
+
+typed-cql comes with an [agent skill](skills/typed-cql/SKILL.md). It tells Claude Code and other
+coding agents how to set typed-cql up in a CAP project and how to use its API, and they load it
+when they write CAP queries in TypeScript.
+
+**Claude Code plugin.** Install it once, and it updates with this repository:
+
+```text
+/plugin install typed-cql --marketplace cbs-consulting/typed-cql
+```
+
+On Claude Code before 2.1.275, add the marketplace first:
+`/plugin marketplace add cbs-consulting/typed-cql`, then `/plugin install typed-cql@cbs-typed-cql`.
+
+**From the npm package.** The package ships the skill in `skills/typed-cql`, so it matches the
+version you installed. Copy it into your project's skills, and copy it again after an update:
+
+```bash
+mkdir -p .claude/skills && cp -r node_modules/@cbs-consulting/typed-cql/skills/typed-cql .claude/skills/
+```
+
+Other agents that read `SKILL.md` files use the same folder; copy it to where your agent looks for
+skills.
+
 ## ❓ How it works and its limits
 
 - **One class per entity.** `new TypedCQL(Books)` reads the entity name from the class
