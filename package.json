@@ -11,7 +11,7 @@
   "author": "cbs Corporate Business Solutions Unternehmensberatung GmbH",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
-  "files": ["lib/", "LICENSE", "README.md", "CHANGELOG.md"],
+  "files": ["lib/", "skills/", "LICENSE", "README.md", "CHANGELOG.md"],
   "engines": { "node": ">=22" },
   "scripts": {
     "build": "tsc",
@@ -37,6 +37,6 @@
     "@types/node": "22.20.5",
     "expect-type": "1.4.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }

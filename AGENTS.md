@@ -16,6 +16,9 @@ it only builds CQL and runs it on `cds.db` or on the `QueryAPI` passed to the co
 | `src/index.ts` | Public exports. Everything exported here is API. |
 | `src/TypedCQL.ts` | The class: query building and dispatch. |
 | `src/types.ts` | All type-level logic: `WhereClause`, `DotPath`, `FlattenDotPaths`, expand validation, `PickAssociations`. |
+| `skills/typed-cql/SKILL.md` | Agent skill for users of the library, shipped in the npm package. |
+| `plugin.json` | Agent Plugins manifest for the cbs marketplace. Its version matches `package.json`; the Release workflow checks that. |
+| `.claude-plugin/` | Claude Code plugin manifest and icon. The cbs marketplace lists the plugin; this repository has no marketplace of its own. |
 | `src/test/cap-project/` | Small CAP bookshop (schema, service, CSV data) used by the integration tests. |
 | `src/test/globalSetup.ts` | Runs `cds-typer` into `src/test/@cds-models/` (ignored by Git) before the tests. |
 | `src/test/TypedCQL.cds-typer.test.ts` | `unit` suite: `cds.ql` and `cds.db` mocked, checks the queries built. |
@@ -47,6 +50,9 @@ semicolons, single quotes).
   Deviations from CAP (like `insert([])`) are documented in the README and the method's docstring.
 - **Use the project's `@sap/cds`.** It stays a peer dependency; don't add it as a runtime
   dependency.
+- **Keep the skill in step with the API.** A change to a public method, an option or a thrown
+  error also updates `skills/typed-cql/SKILL.md` and the block "examples in
+  skills/typed-cql/SKILL.md" in `TypedCQL.types.test-d.ts`, which checks the skill's examples.
 - **Every pull request adds a line under `## Unreleased` in `CHANGELOG.md`**, written for users,
   or gets the label `no changelog`.
 - **Dependencies are pinned exactly** (npm versions without `^`, GitHub Actions by commit SHA).

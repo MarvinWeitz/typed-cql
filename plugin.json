@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "typed-cql",
+  "version": "0.1.0",
+  "description": "Teaches coding agents to set up @cbs-consulting/typed-cql and to write typed CAP queries with it.",
+  "author": {
+    "name": "cbs Corporate Business Solutions Unternehmensberatung GmbH",
+    "email": "cp_opensource@cbs-consulting.de"
+  },
+  "homepage": "https://github.com/cbs-consulting/typed-cql#readme",
+  "repository": "https://github.com/cbs-consulting/typed-cql",
+  "license": "Apache-2.0",
+  "keywords": ["sap", "cap", "cds", "cql", "cds-typer", "typescript"]
+}
