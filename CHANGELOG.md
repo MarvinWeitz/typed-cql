@@ -1,8 +1,8 @@
 # Changelog
 
 What changed in each release of typed-cql, newest first. Add your change under "Unreleased" in
-the same pull request. To release, raise the version in `package.json` and `plugin.json` and rename "Unreleased" to that version and
-the date.
+the same pull request. To release, raise the version in `package.json` and `plugin.json`, and
+rename "Unreleased" to that version and the date.
 
 ## Unreleased
 
