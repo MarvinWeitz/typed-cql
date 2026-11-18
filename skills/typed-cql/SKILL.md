@@ -1,6 +1,7 @@
 ---
 name: typed-cql
 description: Writes typed CAP database queries with @cbs-consulting/typed-cql. Use when writing or changing SELECT, INSERT, UPSERT, UPDATE or DELETE code in a TypeScript SAP CAP project (service handlers, cds.db, cds.ql, cds-typer classes from #cds-models), and when setting up typed-cql in a CAP project.
+license: Apache-2.0
 ---
 
 # typed-cql

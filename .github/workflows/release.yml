@@ -46,6 +46,10 @@ jobs:
             echo "::error::CHANGELOG.md has no entry '## $VERSION - YYYY-MM-DD'. Rename 'Unreleased' to it before releasing."
             exit 1
           fi
+          if [ "$(node -p 'require("./plugin.json").version')" != "$VERSION" ]; then
+            echo "::error::plugin.json has another version than package.json. Raise both to $VERSION."
+            exit 1
+          fi
           if npm view "@cbs-consulting/typed-cql@$VERSION" version >/dev/null 2>&1; then
             echo "::error::@cbs-consulting/typed-cql $VERSION is already on npm. Raise the version."
             exit 1

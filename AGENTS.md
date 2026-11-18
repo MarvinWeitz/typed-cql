@@ -17,6 +17,7 @@ it only builds CQL and runs it on `cds.db` or on the `QueryAPI` passed to the co
 | `src/TypedCQL.ts` | The class: query building and dispatch. |
 | `src/types.ts` | All type-level logic: `WhereClause`, `DotPath`, `FlattenDotPaths`, expand validation, `PickAssociations`. |
 | `skills/typed-cql/SKILL.md` | Agent skill for users of the library, shipped in the npm package. |
+| `plugin.json` | Agent Plugins manifest for the cbs marketplace. Its version matches `package.json`; the Release workflow checks that. |
 | `.claude-plugin/` | Claude Code plugin and marketplace manifests that install the skill from this repository. |
 | `src/test/cap-project/` | Small CAP bookshop (schema, service, CSV data) used by the integration tests. |
 | `src/test/globalSetup.ts` | Runs `cds-typer` into `src/test/@cds-models/` (ignored by Git) before the tests. |
