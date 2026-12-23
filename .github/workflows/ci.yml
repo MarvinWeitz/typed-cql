@@ -102,3 +102,33 @@ jobs:
               exit 1
             fi
           done
+
+  # Merges Dependabot's minor and patch updates of GitHub Actions and npm dev dependencies once
+  # every job above has passed. Major updates and runtime dependencies (what users install) wait
+  # for a person. GitHub's own auto-merge is not used: without a branch rule that requires a check
+  # it merges at once. If a branch rule also requires an approval, turn on "Allow GitHub Actions to
+  # create and approve pull requests" (Settings -> Actions -> General).
+  dependabot-merge:
+    name: Dependabot auto-merge
+    needs: test-features
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Merge the tested commit
+        if: (steps.metadata.outputs.package-ecosystem == 'github_actions' || steps.metadata.outputs.dependency-type == 'direct:development') && (steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          gh pr review --approve "$PR" || echo "::warning::Could not approve the pull request."
+          gh pr merge --squash --match-head-commit "$SHA" "$PR"
+          # A merge by the workflow token starts no push run, so start CI on the result.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE"

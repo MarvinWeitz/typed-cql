@@ -8,6 +8,14 @@ name: Release
 # environment npm), so no npm token is stored here. The trusted publisher only allows staged
 # publishing, so the version goes live after a maintainer approves it with 2FA, on npmjs.com
 # (Staged Packages) or with `npm stage approve <stage-id>`.
+#
+# npm only accepts this from the public repository that package.json names. Before the first run:
+#   1. npm lets you add a trusted publisher only to a package that exists, so stage a first version
+#      by hand (npm 11.15.0 or later): npm login, npm ci, npm stage publish --access public.
+#      Approve it on npmjs.com.
+#   2. Add the trusted publisher, shortly before a release: npm drops one that has not published
+#      within 2 days.
+#   3. Create the "npm" environment with a required reviewer (repository Settings -> Environments).
 on:
   workflow_dispatch:
     inputs:
@@ -37,6 +45,9 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm test && npm pack --dry-run
       - name: Check that this commit may be released
         id: check
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          PRIVATE: ${{ github.event.repository.private }}
         run: |
           SHA=$(git rev-parse HEAD)
           VERSION=$(node -p 'require("./package.json").version')
@@ -53,6 +64,16 @@ jobs:
           if npm view "@cbs-consulting/typed-cql@$VERSION" version >/dev/null 2>&1; then
             echo "::error::@cbs-consulting/typed-cql $VERSION is already on npm. Raise the version."
             exit 1
+          fi
+          NAMED=$(node -p 'require("./package.json").repository.url.split("github.com/")[1].replace(/\.git$/, "")')
+          if [ "$GITHUB_REPOSITORY" != "$NAMED" ] || [ "$PRIVATE" = "true" ]; then
+            MESSAGE="npm publishes with provenance only from the public repository $NAMED, which package.json names. This run is in $GITHUB_REPOSITORY (private: $PRIVATE)."
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::$MESSAGE"
+            else
+              echo "::error::$MESSAGE"
+              exit 1
+            fi
           fi
 
   publish:
@@ -73,8 +94,10 @@ jobs:
           node-version: "22"
           registry-url: https://registry.npmjs.org
       # Staged publishing needs npm 11.15.0 or later; Node 22 ships npm 10.
-      - run: npm install -g npm@11.21.2 --no-audit --no-fund
-      - run: npm ci --no-audit --no-fund
+      - run: npm install -g npm@11.21.2 --ignore-scripts --no-audit --no-fund
+      # This job can request a publish token, so no dependency may run an install script here. The
+      # build needs none.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm stage publish --provenance --access public
       - name: Create the GitHub release
         env:

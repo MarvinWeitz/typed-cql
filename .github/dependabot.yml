@@ -16,7 +16,9 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
-    labels: [dependencies]
+    # Every npm dependency is a development dependency, so users notice none of these updates.
+    # Drop "no changelog" if the package ever gets a runtime dependency.
+    labels: [dependencies, no changelog]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -32,7 +32,7 @@ it only builds CQL and runs it on `cds.db` or on the `QueryAPI` passed to the co
 | Install | `npm ci` |
 | Whole suite (always run this) | `npm test` |
 | One suite | `npx vitest run --project integration` (or `unit`, `types`) |
-| Other `@sap/cds` major | `npm install --no-save @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration` |
+| Other `@sap/cds` major | `npm install --no-save --force @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration`, then `npm ci` to go back |
 | Build | `npm run build` |
 | Type check without tests | `npx tsc -p tsconfig.test.json` |
 

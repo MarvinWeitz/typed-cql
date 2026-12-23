@@ -44,7 +44,8 @@ Remove customer names and internal details from CDS snippets before you paste th
    ```
 
    CI runs the runtime suites against `@sap/cds` 9 and 10. To try another major locally:
-   `npm install --no-save @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration`.
+   `npm install --no-save --force @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration`.
+   `--force` gets past the peer range of the installed SQLite adapter; `npm ci` takes you back.
 
 5. Update the README when the behavior or the API changes.
 6. Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) that describes the change for
