@@ -47,7 +47,8 @@ export const mockQl = {
 // the module cache after the fact. Tests that need a specific cds.db.run result
 // should set mockCdsDb.run's implementation before calling the method under test.
 export const mockCdsDb = { run: vi.fn() };
+export const mockCdsEnv: { query?: { limit?: { max?: number } } } = {};
 
 vi.mock('@sap/cds', () => ({
-  default: { db: mockCdsDb, ql: mockQl },
+  default: { db: mockCdsDb, ql: mockQl, get env() { return mockCdsEnv; } },
 }));
