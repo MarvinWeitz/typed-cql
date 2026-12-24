@@ -132,15 +132,3 @@ jobs:
           gh pr merge --squash --match-head-commit "$SHA" "$PR"
           # A merge by the workflow token starts no push run, so start CI on the result.
           gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE"
-
-  windows-check:
-    name: Windows check (temporary)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: "22"
-      - run: npm ci --no-audit --no-fund
-      - run: npm test
-      - run: npm pack
