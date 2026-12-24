@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Leaves time for a broken or malicious release to be noticed. Security updates don't wait.
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -23,6 +26,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Leaves time for a broken or malicious release to be noticed. Security updates don't wait.
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
@@ -31,6 +37,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Leaves time for a broken or malicious release to be noticed. Security updates don't wait.
+    cooldown:
+      default-days: 7
     groups:
       devcontainers-minor-and-patch:
         update-types: [minor, patch]

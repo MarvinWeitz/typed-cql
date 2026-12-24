@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    name: Test features (Node ${{ matrix.node }}, @sap/cds ${{ matrix.cds }})
+    name: Test (Node ${{ matrix.node }}, @sap/cds ${{ matrix.cds }})
     strategy:
       fail-fast: false
       matrix:
@@ -86,7 +86,7 @@ jobs:
   # One check to require in branch protection, so the matrix can change without updating the
   # protection rules. It fails when any job above fails or is cancelled.
   test-features:
-    name: Test features
+    name: Test
     if: ${{ always() }}
     needs: [test, types, package]
     runs-on: ubuntu-latest

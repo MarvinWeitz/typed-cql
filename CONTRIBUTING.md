@@ -52,7 +52,7 @@ Remove customer names and internal details from CDS snippets before you paste th
    users. A pull request that changes nothing a user notices, such as a CI, test or
    documentation fix, gets the label "no changelog" instead.
 7. Open a pull request against `main` and fill in the template. It needs the checks
-   **Test features** and **Changelog entry**.
+   **Test** and **Changelog entry**.
 
 Do not change the version: it is raised only when a release is prepared.
 
