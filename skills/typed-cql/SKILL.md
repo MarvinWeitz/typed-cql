@@ -19,7 +19,7 @@ only for what `TypedCQL` leaves out (see "Escape hatch").
 Check first: if `package.json` already lists `@cbs-consulting/typed-cql` and `@cap-js/cds-typer`,
 skip to "Use".
 
-1. The project needs TypeScript and cds-typer (both commands come with `@sap/cds-dk`):
+1. The project needs TypeScript 5.0+ and cds-typer (both commands come with `@sap/cds-dk`):
    - If `typescript` or `@cap-js/cds-types` is missing, run `cds add typescript`.
    - If `@cap-js/cds-typer` is missing, run `cds add typer`. It maps `#cds-models/*` to the
      generated classes in `package.json` and `tsconfig.json`.
@@ -39,8 +39,10 @@ import { Books } from '#cds-models/bookshop';
 const books = new TypedCQL(Books); // TypedCQL<Book>, inferred
 ```
 
-- Pass the **plural** class cds-typer generates (`Books`, not `Book`). Let the type be inferred;
-  don't write `new TypedCQL<Book>(...)`, and never cast the class (`as any`, `as unknown as ...`).
+- Pass the **plural** class cds-typer generates (`Books`, not `Book`). If the entity has a singular
+  name, such as `Stock`, its plural class gets an underscore: pass `Stock_`.
+- Let the type be inferred; don't write `new TypedCQL<Book>(...)`, and never cast the class
+  (`as any`, `as unknown as ...`).
 - Creating an instance is cheap. Create it where it is used, for example inside a handler.
 
 ### Database or service
@@ -58,28 +60,34 @@ not the database entity. TypeScript can't check this.
 ### Read
 
 ```ts
-await books.get();                                    // Book[]
+await books.get();                                    // rows without associations
 await books.get({ where: { stock: 0 }, limit: 20 });  // no default limit: pass one for lists
-await books.getOne({ where: { title: 'Dune' } });     // Book | undefined
-await books.getByPK(1);                               // Book | undefined
-await books.getByPK({ book_ID: 1, locale: 'en' });    // composite key
+await books.getOne({ where: { title: 'Dune' } });     // row | undefined
+await books.getByPK(1);                               // row | undefined; the key can have any name
+await new TypedCQL(BookTranslations).getByPK({ book_ID: 1, locale: 'en' }); // every key column
 await books.count({ stock: 0 });                      // number
 ```
+
+`getByPK` and `deleteByPK` throw on a key that is incomplete or `undefined`. Associations are only in
+the result, and in its type, if you `expand` them.
 
 Options of `get` and `getOne`: `where`, `columns`, `expand`, `orderBy`, `limit`, `skip`, `search`,
 `distinct`, `localized`, `forUpdate`.
 
-- **`columns`** narrows the result. Scalar columns and one association hop only:
+- **`columns`** narrows the result to columns of the entity or of a to-one association:
   `['ID', 'author.name']` returns `{ ID; author_name }[]` (the dot becomes `_`, as in CAP). A bare
-  association (`'author'`) is not a column, and two hops (`'author.country.name'`) don't compile.
+  association (`'author'`), a to-many path (`'chapters.title'`) and two hops
+  (`'author.country.name'`) don't compile.
 - **`expand`** loads associations, with this shape only:
-  `[{ ref: ['author'], expand: ['*'] }]`. Nest by putting another statement in `expand`:
-  `[{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }]`. The result has all scalars
-  plus exactly the expanded associations. Don't combine `expand` with `columns`.
-  `getByPK(pk, expand)` takes the same array.
+  `[{ ref: ['author'], expand: ['*'] }]`. The result has all columns plus exactly the expanded
+  associations. Nest by putting another statement next to `'*'`:
+  `[{ ref: ['author'], expand: ['*', { ref: ['books'], expand: ['*'] }] }]`. Without `'*'`, the
+  author has only its `books`. `expand` can't be combined with `columns`.
+  `getByPK(pk, expand)` takes the same array. Write `as const` when the array is in a variable.
 - **`orderBy`**: a column or dot-path, optionally with `' asc'` or `' desc'`:
   `orderBy: ['author.name', 'title desc']`.
 - **`skip`** needs `limit` (`{ limit: 20, skip: 40 }`); `skip` alone throws.
+- **`search`** takes one string.
 
 ### Where
 
@@ -90,14 +98,21 @@ Keys must be columns of the entity, also inside `or` and `and`. Values go to CAP
 { ID: [1, 2, 3] }                              // in
 { author_ID: null }                            // is null
 { stock: { '>': 3 } }                          // also '<', '>=', '<=', '!=', 'like', 'in'
+{ stock: { between: 1, and: 5 } }              // a range
 { author_ID: 1, or: { author_ID: 3 } }         // author_ID = 1 OR author_ID = 3
 { genre_ID: 2, and: { author_ID: 1, or: { author_ID: 3 } } } // genre_ID = 2 AND (… OR …)
 ```
 
 - Filter on a foreign key by its generated name (`author_ID`), not by a path.
-- Every level needs a column next to `or`/`and`. A bare `{ or: … }` doesn't compile and throws,
+- Every level needs a column before `or`/`and`. A bare `{ or: … }` doesn't compile and throws,
   because CAP builds invalid SQL from it.
+- One operator per object. `{ '>=': 1, '<=': 5 }`, `{}` and `{ '!=': undefined }` throw, because CAP
+  can turn them into a filter that matches every row.
+- For optional filters, declare `const where: WhereClause<Book> = {}` and assign to it
+  (`where.stock = 0`).
 - Values are not checked against the column type; CAP and the database decide.
+- Never build column names, where keys or `orderBy` from request input. Pick them from a list of
+  allowed names, and check that values from a request are plain values, not objects.
 
 ### Write
 
@@ -115,6 +130,8 @@ await books.deleteByPK(10);                                           // number 
   throws, because CAP would change every row. To change every row on purpose, use CAP:
   `DELETE.from(Books)`.
 - Use the returned count for checks: `if ((await books.update({ ID: 1 }, { stock: 0 })) === 0) …`.
+  Through a service the count can be `undefined`: `update` and `upsert` on `@sap/cds` 9 don't report
+  it. `deleteByPK` through a service rejects with 404 when the row doesn't exist.
 - `update` values can be CAP operators: `'+='`, `'-='`, `'*='`, `'/='`, `'%='`.
 - `insert` returns CAP's `InsertResult` (iterable over the inserted keys, with `affectedRows`).
   `insert([])` returns an empty result without a database call.
@@ -128,7 +145,7 @@ await books.deleteByPK(10);                                           // number 
 const query = books.select({ where: { stock: { '>': 0 } } })
   .columns('author_ID', 'count(*) as books')
   .groupBy('author_ID');
-await srv.run(query); // through a service; `await query` runs on cds.db
+const rows = await query; // runs where `books.get()` runs: on the service, or on cds.db
 ```
 
 ## Check your work
@@ -141,7 +158,13 @@ await srv.run(query); // through a service; `await query` runs on cds.db
 
 ## Exported types
 
-For helpers around `TypedCQL`: `WhereClause<T>`, `NonEmptyWhereClause<T>`, `DotPath<T>`,
-`FlattenDotPaths<T, K>`, `OrderBy<T>`, `SelectOptions<T>`, `ExpandStatement`,
-`PickAssociations<T, Config>`, `InsertEntry<T>`, `InsertResult<T>`, `UpdateData<T>`, `PK`,
-`ForUpdateOptions`.
+For functions and base classes around `TypedCQL`:
+
+- What methods take: `WhereClause<T>`, `NonEmptyWhereClause<T>` (`update`, `delete`), `DotPath<T>`,
+  `OrderBy<T>`, `PK<T>`, `SelectOptions<T, K>` (without `expand`), `ForUpdateOptions`,
+  `ExpandStatement<T>`, `ExpandInput<T>`, `InsertEntry<T>`, `UpdateData<T>`.
+- What they return: `WithoutAssociations<T>` (no options), `FlattenDotPaths<T, K>` (`columns`),
+  `Expanded<T, E>` (`expand`), `Row<T, K, E>` (any of them), `InsertResult<T>`.
+
+In a class with a generic `T`, take columns, filters and keys from the caller as these types. A
+literal such as `columns: ['ID']` doesn't compile there, because `T`'s columns aren't known yet.

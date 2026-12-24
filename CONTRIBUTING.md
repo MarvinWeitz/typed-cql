@@ -30,7 +30,7 @@ Remove customer names and internal details from CDS snippets before you paste th
 
    | Suite | File | What it checks |
    | --- | --- | --- |
-   | `unit` | `src/test/TypedCQL.cds-typer.test.ts` | The queries that are built, with CAP mocked. |
+   | `unit` | `src/test/TypedCQL.cds-typer.test.ts` | The queries that are built, on a stand-in for the database. |
    | `integration` | `src/test/TypedCQL.integration.test.ts` | Real results from `@sap/cds` on in-memory SQLite, with the project in `src/test/cap-project`. |
    | `types` | `src/test/TypedCQL.types.test-d.ts` | Compile-time types only. Nothing runs. |
 

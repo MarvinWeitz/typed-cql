@@ -15,13 +15,13 @@ it only builds CQL and runs it on `cds.db` or on the `QueryAPI` passed to the co
 | --- | --- |
 | `src/index.ts` | Public exports. Everything exported here is API. |
 | `src/TypedCQL.ts` | The class: query building and dispatch. |
-| `src/types.ts` | All type-level logic: `WhereClause`, `DotPath`, `FlattenDotPaths`, expand validation, `PickAssociations`. |
+| `src/types.ts` | All type-level logic: columns and associations, `PK`, `WhereClause`, `DotPath`, `FlattenDotPaths`, `ExpandStatement`, `Expanded`. |
 | `skills/typed-cql/SKILL.md` | Agent skill for users of the library, shipped in the npm package. |
 | `plugin.json` | Agent Plugins manifest for the cbs marketplace. Its version matches `package.json`; the Release workflow checks that. |
 | `.claude-plugin/` | Claude Code plugin manifest and icon. The cbs marketplace lists the plugin; this repository has no marketplace of its own. |
 | `src/test/cap-project/` | Small CAP bookshop (schema, service, CSV data) used by the integration tests. |
 | `src/test/globalSetup.ts` | Runs `cds-typer` into `src/test/@cds-models/` (ignored by Git) before the tests. |
-| `src/test/TypedCQL.cds-typer.test.ts` | `unit` suite: `cds.ql` and `cds.db` mocked, checks the queries built. |
+| `src/test/TypedCQL.cds-typer.test.ts` | `unit` suite: checks the queries built with CAP's own builders, on a stand-in for the database. |
 | `src/test/TypedCQL.integration.test.ts` | `integration` suite: real `@sap/cds` on in-memory SQLite. |
 | `src/test/TypedCQL.types.test-d.ts` | `types` suite: compile-time assertions with `expect-type`, checked with `tsconfig.test.json`. |
 
