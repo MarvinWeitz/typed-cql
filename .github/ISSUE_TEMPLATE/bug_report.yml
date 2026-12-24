@@ -35,7 +35,7 @@ body:
       multiple: true
       options:
         - Types (compile time)
-        - Reading (get, getOne, getByPK, count, getOr)
+        - Reading (get, getOne, getByPK, count, select)
         - Writing (insert, upsert, update, delete)
         - Routing through a service or transaction
         - Not sure

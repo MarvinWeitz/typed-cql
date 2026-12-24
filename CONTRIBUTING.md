@@ -30,7 +30,7 @@ Remove customer names and internal details from CDS snippets before you paste th
 
    | Suite | File | What it checks |
    | --- | --- | --- |
-   | `unit` | `src/test/TypedCQL.cds-typer.test.ts` | The queries that are built, with CAP mocked. |
+   | `unit` | `src/test/TypedCQL.cds-typer.test.ts` | The queries that are built, on a stand-in for the database. |
    | `integration` | `src/test/TypedCQL.integration.test.ts` | Real results from `@sap/cds` on in-memory SQLite, with the project in `src/test/cap-project`. |
    | `types` | `src/test/TypedCQL.types.test-d.ts` | Compile-time types only. Nothing runs. |
 
@@ -44,7 +44,8 @@ Remove customer names and internal details from CDS snippets before you paste th
    ```
 
    CI runs the runtime suites against `@sap/cds` 9 and 10. To try another major locally:
-   `npm install --no-save @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration`.
+   `npm install --no-save --force @sap/cds@10 @cap-js/sqlite@3 && npx vitest run --project unit --project integration`.
+   `--force` gets past the peer range of the installed SQLite adapter; `npm ci` takes you back.
 
 5. Update the README when the behavior or the API changes.
 6. Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) that describes the change for

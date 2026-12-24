@@ -1,6 +1,8 @@
 export { TypedCQL } from './TypedCQL';
 export type {
   DotPath,
+  Expanded,
+  ExpandInput,
   ExpandStatement,
   FlattenDotPaths,
   ForUpdateOptions,
@@ -8,9 +10,10 @@ export type {
   InsertResult,
   NonEmptyWhereClause,
   OrderBy,
-  PickAssociations,
   PK,
+  Row,
   SelectOptions,
   UpdateData,
   WhereClause,
+  WithoutAssociations,
 } from './types';

@@ -1,0 +1,4 @@
+code;ID;name
+EUR;A;Euro
+USD;EUR;US Dollar
+GBP;EUR;Pound Sterling

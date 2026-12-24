@@ -3,12 +3,11 @@
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,
-    "declarationMap": false,
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "target": "ES2022",
     "types": ["node", "@cap-js/cds-types", "vitest/globals"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/test/probe/**"]
+  "exclude": []
 }

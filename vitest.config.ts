@@ -7,12 +7,11 @@ export default defineConfig({
     globalSetup: './src/test/globalSetup.ts',
     projects: [
       {
-        // Unit tests: cds.ql and cds.db mocked, cds-typer types used directly.
+        // Unit tests: CAP's real query builders, with a stand-in for the service that would run them.
         test: {
           name: 'unit',
           globals: true,
           include: ['src/test/TypedCQL.cds-typer.test.ts'],
-          setupFiles: ['./src/test/setup.ts'],
         },
       },
       {

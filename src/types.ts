@@ -1,13 +1,80 @@
 import type { ql } from '@sap/cds';
 
 /**
- * A CAP primary key value. Matches the `PK` type used internally by `@sap/cds`.
- * Scalar for single-key entities; object for composite keys, e.g. `{ ID: 1, locale: 'en' }`.
+ * Value types cds-typer emits for scalar columns: strings (also dates and enums), numbers, booleans,
+ * `Binary` (`Buffer`), `LargeBinary` (a `Readable` stream) and arrays of these (`many String`).
  */
-export type PK = number | string | object;
+type ScalarValueType =
+  | string
+  | number
+  | boolean
+  | Uint8Array
+  | { pipe(...args: never[]): unknown; read(...args: never[]): unknown }
+  | ReadonlyArray<string | number | boolean | null | undefined>;
 
-/** The property names of `T`, which is what CAP accepts as keys in a where object. */
-type Columns<T> = Extract<keyof T, string>;
+/**
+ * `true` for the type of a column, `false` for the type of an association. cds-typer types an
+ * association as its target entity, so this looks for what only one of the two has: a `Map` column
+ * has an index signature, and the class of a to-many association has `$count`, which the plain array
+ * of a `many { … }` column lacks.
+ */
+type IsColumn<V> =
+  V extends ScalarValueType ? true
+  : string extends keyof V ? true
+  : V extends readonly unknown[] ? ('$count' extends keyof V ? false : true)
+  : false;
+
+/** The row of an entity without its associations: what CAP reads when nothing is expanded. */
+export type WithoutAssociations<T> = {
+  [K in keyof T as IsColumn<NonNullable<T[K]>> extends true ? K : never]: T[K];
+};
+
+/** The column names of `T`, which is what CAP accepts as keys in a where object. */
+type Column<T> = keyof WithoutAssociations<T> & string;
+
+/** The names of the associations of `T`, to-one and to-many. */
+type AssociationName<T> = Exclude<keyof T & string, Column<T>>;
+
+/** The names of the to-one associations of `T`. */
+type ToOneName<T> = {
+  [K in AssociationName<T>]: NonNullable<T[K]> extends readonly unknown[] ? never : K;
+}[AssociationName<T>];
+
+/** The target entity of an association type. */
+type AssociationTarget<V> = NonNullable<V> extends ReadonlyArray<infer Item> ? NonNullable<Item> : NonNullable<V>;
+
+// ---------------------------------------------------------------------------
+// Primary keys
+// ---------------------------------------------------------------------------
+
+/** A value of one key column. As in where objects, it is not checked against the column's type. */
+type KeyValue = string | number | boolean | Uint8Array;
+
+/** The symbols that key values have anyway. cds-typer marks a key with one more: `Key<T>`. */
+type PlainSymbol = Extract<keyof string | keyof number | keyof boolean | keyof Uint8Array, symbol>;
+
+type IsKey<V> = V extends KeyValue ? ([Exclude<Extract<keyof V, symbol>, PlainSymbol>] extends [never] ? false : true) : false;
+
+/** The key columns of `T`. `IsActiveEntity`, the second key of a draft-enabled entity, is optional. */
+type KeyName<T> = Exclude<{
+  [K in Column<T>]-?: true extends IsKey<NonNullable<T[K]>> ? K : never;
+}[Column<T>], 'IsActiveEntity'>;
+
+type IsUnion<U, Each = U> = [U] extends [never] ? false : Each extends unknown ? ([U] extends [Each] ? false : true) : never;
+
+/**
+ * The primary key of `T`: an object with every key column, such as `{ book_ID: 1, locale: 'en' }`,
+ * or just the value if the entity has one key column.
+ */
+export type PK<T> =
+  | (IsUnion<KeyName<T>> extends true ? never : KeyValue)
+  | ([KeyName<T>] extends [never]
+    ? { [K in Column<T>]?: KeyValue }
+    : { [K in KeyName<T>]: KeyValue } & ('IsActiveEntity' extends keyof T ? { IsActiveEntity?: boolean } : unknown));
+
+// ---------------------------------------------------------------------------
+// Where objects
+// ---------------------------------------------------------------------------
 
 /**
  * A CAP where object with at least one column, for example `{ stock: 0 }` or
@@ -19,94 +86,60 @@ type Columns<T> = Extract<keyof T, string>;
  * because CAP turns a bare `{ or: … }` into invalid SQL.
  */
 export type NonEmptyWhereClause<T> = {
-  [K in Columns<T>]: { [P in K]: unknown } & { [P in Exclude<Columns<T>, K>]?: unknown };
-}[Columns<T>] & {
+  [K in Column<T>]: { [P in K]: unknown } & { [P in Exclude<Column<T>, K>]?: unknown };
+}[Column<T>] & {
   and?: NonEmptyWhereClause<T>;
   or?: NonEmptyWhereClause<T>;
 };
 
-/** An empty where object, which matches every row. */
-type NoFilter<T> = { [K in Columns<T> | 'and' | 'or']?: never };
+/**
+ * Columns that may all be missing, so that a filter can be built step by step. The lookup doesn't
+ * change the type; it lets a class with a generic `T extends { ID?: number }` write `{ ID }`.
+ */
+type OptionalColumns<T> = { [P in Column<T>]: { [K in Column<T>]?: unknown } }[Column<T>] & { and?: never; or?: never };
 
 /**
- * A CAP where object for reads: a {@link NonEmptyWhereClause}, or `{}` for every row.
- * `update` and `delete` take a {@link NonEmptyWhereClause} instead.
+ * A CAP where object for reads. Unlike a {@link NonEmptyWhereClause} it may be empty, which matches
+ * every row. `update` and `delete` take a {@link NonEmptyWhereClause} instead.
  */
-export type WhereClause<T> = NonEmptyWhereClause<T> | NoFilter<T>;
-
-/**
- * Value types cds-typer emits for columns, as opposed to associations: strings (also dates and
- * enums), numbers, booleans, `Binary` (`Buffer`), `LargeBinary` (a `Readable` stream) and arrays
- * of these (`many String`). cds-typer types associations as the target entity itself, so anything
- * else is treated as an association.
- */
-type ScalarValueType =
-  | string
-  | number
-  | boolean
-  | Uint8Array
-  | { pipe(...args: never[]): unknown; read(...args: never[]): unknown }
-  | ReadonlyArray<string | number | boolean | null | undefined>;
+export type WhereClause<T> = NonEmptyWhereClause<T> | OptionalColumns<T>;
 
 // ---------------------------------------------------------------------------
-// Dot-path column projection types
+// Column projections
 // ---------------------------------------------------------------------------
 
 /**
- * The non-nullable target type of a property, unwrapping arrays to their item.
- * Used when traversing association paths.
+ * A column of `T`, or a column of a to-one association: `'title'`, `'author.name'`.
+ *
+ * To-many associations are left out, because a path into one repeats the row for every target row.
+ * The depth is one association, to keep the compiler fast.
  */
-type AssocTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Item> : NonNullable<T>;
+export type DotPath<T> =
+  | Column<T>
+  | { [K in ToOneName<T>]: `${K}.${Column<AssociationTarget<T[K]>>}` }[ToOneName<T>];
 
 /**
- * All valid dot-path strings through `T`.
- * - Scalar properties (including cds-typer branded keys like `Key<number>`)
- *   resolve as plain keys: `'ID'`, `'title'`
- * - Association properties recurse one level: `'author.name'`, `'author.ID'`
- *
- * The scalar check uses {@link ScalarValueType} (not a plain primitive check)
- * so that branded types like `Key<number> = number & {…}` are correctly treated
- * as scalars rather than objects.
- *
- * Depth is intentionally limited to two levels (one association hop) to keep
- * TypeScript instantiation cost bounded.
- */
-export type DotPath<T> = {
-  [K in Extract<keyof T, string>]:
-    NonNullable<T[K]> extends ScalarValueType
-      ? K
-      : `${K}.${Extract<keyof AssocTarget<T[K]>, string>}`;
-}[Extract<keyof T, string>];
-
-/**
- * Resolve a single dot-path string to its leaf value type in `T`.
- * `'author.name'` → the type of `Author['name']`
- * `'ID'` → the type of `T['ID']`
+ * The value type of a {@link DotPath}. A path through an association that can be empty is `null`
+ * for rows without a target.
  */
 export type ResolveDotPath<T, P extends string> =
-  P extends `${infer Head}.${infer Tail}`
-    ? Head extends keyof T
-      ? Tail extends keyof AssocTarget<T[Head]>
-        ? AssocTarget<T[Head]>[Tail]
+  P extends keyof T
+    ? T[P]
+    : P extends `${infer Head}.${infer Tail}`
+      ? Head extends keyof T
+        ? Tail extends keyof AssociationTarget<T[Head]>
+          ? AssociationTarget<T[Head]>[Tail] | Extract<T[Head], null>
+          : never
         : never
-      : never
-    : P extends keyof T
-      ? T[P]
       : never;
 
 /**
- * Maps a union of dot-path strings to a flattened object type, joining
- * path segments with `_` to match CAP's runtime output.
- *
- * `'ID' | 'author.name'` → `{ ID: number | undefined; author_name: string | null | undefined }`
+ * The row a projection returns. CAP joins the parts of a path with `_`:
+ * `'ID' | 'author.name'` → `{ ID: …; author_name: string | null | undefined }`
  */
 export type FlattenDotPaths<T, Paths extends string> = {
-  [P in Paths as P extends `${string}.${string}` ? Join<P, '_'> : P]: ResolveDotPath<T, P>;
+  [P in Paths as P extends `${infer Head}.${infer Tail}` ? `${Head}_${Tail}` : P]: ResolveDotPath<T, P>;
 };
-
-/** Replace the first `.` in a dot-path string with a custom separator. */
-type Join<S extends string, Sep extends string> =
-  S extends `${infer A}.${infer B}` ? `${A}${Sep}${B}` : S;
 
 // ---------------------------------------------------------------------------
 // SelectOptions
@@ -130,17 +163,17 @@ export type ForUpdateOptions = {
 };
 
 /**
- * Options accepted by {@link TypedCQL.get} and {@link TypedCQL.getOne}.
+ * Options of {@link TypedCQL.get}, {@link TypedCQL.getOne} and {@link TypedCQL.select}, which also
+ * take `expand`.
  *
- * The second parameter `K` pins which columns are requested (plain keys or
- * dot-paths like `'author.name'`) so the return type can be narrowed.
- * Omit it (or omit `columns`) to get back the full entity type.
+ * `K` names the columns requested in `columns`, so that the return type can be narrowed to them.
+ * `SelectOptions<Book>` has no `columns`; use `SelectOptions<Book, 'ID' | 'title'>` for that.
  *
- * All fields are optional — omitting `where` returns every row. The options leave out what
+ * All fields are optional; omitting `where` returns every row. The options leave out what
  * changes the shape of a row (`groupBy`, `having`, `inline`); build those on
  * {@link TypedCQL.select} instead.
  */
-export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
+export type SelectOptions<T, K extends DotPath<T> = never> = {
   /** Remove duplicate rows from the result set. */
   distinct?: boolean;
   /**
@@ -160,20 +193,19 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
   /**
    * Columns to include. Accepts plain keys (`'ID'`) or dot-paths (`'author.name'`).
    * Dot-paths are flattened in the result: `'author.name'` → `{ author_name: … }`.
-   * Narrows the return type to {@link FlattenDotPaths}.
+   * Narrows the return type to {@link FlattenDotPaths}. An empty list reads every column.
    */
-  columns?: K[];
+  columns?: readonly K[];
   /**
-   * Full-text search term(s). Each string is matched against all searchable string columns
-   * by the CAP runtime; multiple terms are combined with OR.
-   * Combined with `where` via AND.
+   * CAP's full-text search for one term over the searchable columns. Combined with `where` via AND.
+   * It takes no list, because CAP can't search for several terms on SQLite.
    */
-  search?: string | string[];
+  search?: string;
   /**
    * Column(s) to sort by: a column or dot-path, optionally followed by `' asc'` or `' desc'`.
    * @example ['author.name', 'title desc']
    */
-  orderBy?: OrderBy<T> | OrderBy<T>[];
+  orderBy?: OrderBy<T> | readonly OrderBy<T>[];
   /** Maximum number of rows to return. */
   limit?: number;
   /** Number of rows to skip before returning results. Requires `limit`; `get` throws without it. */
@@ -181,16 +213,14 @@ export type SelectOptions<T, K extends DotPath<T> = DotPath<T>> = {
 };
 
 /**
- * The value CAP resolves an `INSERT` to at runtime. It is iterable over the
- * inserted rows' keys and carries the affected-row count plus the raw results.
+ * What `insert` returns: iterable over the keys of the inserted rows, with the number of rows.
+ * `results` holds what the database driver reported, which differs between databases.
  *
- * `@cap-js/cds-types` does not currently export a type for CAP's `InsertResult`,
- * so this mirrors its observed runtime shape. It is a hand-maintained facade: if
- * CAP changes that shape, this type will not automatically reflect it.
+ * `@cap-js/cds-types` has no type for CAP's `InsertResult`, so this describes it by hand.
  */
-export interface InsertResult<T> extends Iterable<Partial<T>> {
+export interface InsertResult<T> extends Iterable<Partial<WithoutAssociations<T>>> {
   readonly affectedRows: number;
-  readonly results: Partial<T>[];
+  readonly results: readonly unknown[];
 }
 
 /**
@@ -206,156 +236,73 @@ export type InsertEntry<T> = Parameters<ql.INSERT<T>['entries']>[0][number];
 export type UpdateData<T> = Parameters<ql.UPDATE<T>['set']>[0];
 
 // ---------------------------------------------------------------------------
-// Expand / association navigation types
+// Expands
 // ---------------------------------------------------------------------------
 
+/**
+ * A CAP expand of one association of `T`. `expand` lists what to read from the target: `'*'` for
+ * its columns, further statements for its associations, or both.
+ * @example { ref: ['author'], expand: ['*'] }
+ * @example { ref: ['author'], expand: ['*', { ref: ['books'], expand: ['*'] }] }
+ */
+export type ExpandStatement<T> = {
+  [K in AssociationName<T>]: {
+    readonly ref: readonly [K];
+    readonly expand: readonly [ExpandItem<AssociationTarget<T[K]>>, ...ExpandItem<AssociationTarget<T[K]>>[]];
+  };
+}[AssociationName<T>];
+
+type ExpandItem<T> = '*' | ExpandStatement<T>;
+
+/** What `expand` takes: one {@link ExpandStatement} or a list of them. */
+export type ExpandInput<T> = ExpandStatement<T> | readonly ExpandStatement<T>[];
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
-type EmptyObject = Record<never, never>;
+/** Any {@link ExpandStatement}, for reading what a statement selects. */
+type AnyStatement = { readonly ref: readonly [string]; readonly expand: readonly unknown[] };
 
-type ArrayItem<T> = T extends (infer Item)[] ? Item : never;
+/** The statements in an {@link ExpandInput}, as a union. */
+type StatementOf<Input> = Extract<Input extends readonly unknown[] ? Input[number] : Input, AnyStatement>;
 
-type UnionToIntersection<T> = (T extends unknown ? (arg: T) => void : never) extends (arg: infer I) => void ? I : never;
-
-/** Strip all associations/navigations, keeping only scalar properties. */
-export type WithoutAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? K : never]: T[K];
+/** The associations that the union `Statement` expands, each with what was read from its target. */
+type ExpandedAssociations<T, Statement extends AnyStatement> = {
+  [S in Statement as S['ref'][0]]: S['ref'][0] extends keyof T ? ExpandedValue<T[S['ref'][0]], S['expand'][number]> : never;
 };
 
-/** Keep only associations/navigations, dropping scalar properties. */
-export type OnlyAssociations<T> = {
-  [K in keyof T as NonNullable<T[K]> extends ScalarValueType ? never : K]: T[K];
-};
+/** Reads `Selected` from the target of an association: a list, or a row that is `null` if the association can be empty. */
+type ExpandedValue<V, Selected> =
+  NonNullable<V> extends readonly unknown[]
+    ? ExpandedTarget<AssociationTarget<V>, Selected>[]
+    : ExpandedTarget<AssociationTarget<V>, Selected> | Extract<V, null>;
 
-type AssociationKey<T> = Extract<keyof OnlyAssociations<T>, string>;
-type AssociationTarget<T> = NonNullable<T> extends Array<infer Item> ? NonNullable<Item> : NonNullable<T>;
-type MergeExpandConfigs<T> = [T] extends [never] ? EmptyObject : Prettify<UnionToIntersection<T>>;
-
-/**
- * Configuration for picking associations and their nested fields.
- * - `true` — include the association with only its scalar properties
- * - `PickConfig<AssocTarget>` — recurse into nested associations
- */
-export type PickConfig<T> = {
-  [K in keyof OnlyAssociations<T>]?:
-    | true
-    | (NonNullable<T[K]> extends infer U
-        ? U extends Array<infer Item>
-          ? PickConfig<Item>
-          : PickConfig<U>
-        : never);
-};
+type ExpandedTarget<T, Selected> = Prettify<
+  ('*' extends Selected ? WithoutAssociations<T> : unknown) & ExpandedAssociations<T, Extract<Selected, AnyStatement>>
+>;
 
 /**
- * A single CAP expand statement targeting one association.
- * @example { ref: ['author'], expand: ['*'] }
- * @example { ref: ['author'], expand: [{ ref: ['name'] }] }
- */
-export type ExpandStatement = {
-  ref: [string];
-  expand?: ExpandSelection;
-};
-
-/** Nested CAP expand selections. `'*'` keeps all scalar properties on the expanded entity. */
-export type ExpandSelection = Array<'*' | ExpandStatement>;
-
-/** Top-level CAP expand input — a single statement or an array of statements. */
-export type ExpandInput = ExpandStatement | Array<ExpandStatement>;
-
-/** Make all properties mutable (removes `readonly`). Needed to satisfy `const` inference. */
-export type MutableDeep<T> = T extends object ? { -readonly [K in keyof T]: MutableDeep<T[K]> } : T;
-
-// ---- Internal validation helpers -------------------------------------------
-
-type ValidateExpandItem<T, Item> = Item extends '*'
-  ? '*'
-  : Item extends ExpandStatement
-    ? ValidateExpandStatement<T, Item>
-    : never;
-
-type ValidateExpandSelection<T, Selection> = Selection extends Array<unknown>
-  ? { [Index in keyof Selection]: ValidateExpandItem<T, Selection[Index]> }
-  : never;
-
-/** Validates a single expand statement against the entity's association keys. */
-export type ValidateExpandStatement<T, Statement extends ExpandStatement> = Statement extends {
-  ref: [infer Key extends AssociationKey<T>];
-  expand?: infer Selection;
-}
-  ? { ref: [Key]; expand?: ValidateExpandSelection<AssociationTarget<T[Key]>, Selection> }
-  : never;
-
-type ValidateExpandInputArray<T, Input> = Input extends Array<unknown>
-  ? { [Index in keyof Input]: Input[Index] extends ExpandStatement ? ValidateExpandStatement<T, Input[Index]> : never }
-  : never;
-
-/**
- * Validates a top-level expand input against the associations of entity `T`.
- * Produces a compile error if an unknown association key is referenced.
- */
-export type ValidateExpandInput<T, Input extends ExpandInput> = Input extends ExpandStatement
-  ? ValidateExpandStatement<T, Input>
-  : ValidateExpandInputArray<T, Input>;
-
-// ---- PickConfig derivation from ExpandInput --------------------------------
-
-type ExpandSelectionToPickConfig<T, Selection> =
-  MergeExpandConfigs<ExpandStatementToPickConfig<T, Extract<ArrayItem<Selection>, ExpandStatement>>> extends infer Config
-    ? [keyof Config] extends [never]
-      ? true
-      : Config
-    : true;
-
-type ExpandInputArrayToPickConfig<T, Input> =
-  MergeExpandConfigs<ExpandStatementToPickConfig<T, Extract<ArrayItem<Input>, ExpandStatement>>> extends infer Config
-    ? Config extends PickConfig<T>
-      ? Config
-      : EmptyObject
-    : EmptyObject;
-
-/** Converts a single expand statement into the equivalent {@link PickConfig}. */
-export type ExpandStatementToPickConfig<T, Statement extends ExpandStatement> = Statement extends {
-  ref: [infer Key extends AssociationKey<T>];
-  expand?: infer Selection;
-}
-  ? { [K in Key]: ExpandSelectionToPickConfig<AssociationTarget<T[K]>, Selection> } extends infer Config
-    ? Config extends PickConfig<T>
-      ? Config
-      : EmptyObject
-    : EmptyObject
-  : EmptyObject;
-
-/** Converts a top-level {@link ExpandInput} into a {@link PickConfig}. */
-export type ExpandInputToPickConfig<T, Input extends ExpandInput> = Input extends ExpandStatement
-  ? ExpandStatementToPickConfig<T, Input>
-  : ExpandInputArrayToPickConfig<T, Input>;
-
-/**
- * Picks the requested associations from entity `T`, keeping all scalar
- * properties intact. Supports arbitrary nesting via recursive `Config`.
+ * The row an expand returns: the columns of `T` plus the expanded associations. A nested level has
+ * the target's columns only if its `expand` contains `'*'`, as in CAP.
+ *
+ * If the compiler doesn't know which associations `Input` names, it is `T`, where each may be missing.
+ * An `Input` of `undefined` is the plain row.
  *
  * @example
- * type BookWithAuthor = PickAssociations<Book, { author: true }>
- * // → { ID, title, stock, … } & { author: { ID, name, … } }
- *
- * type BookWithAuthorName = PickAssociations<Book, { author: { name: true } }>
- * // → { ID, title, … } & { author: { name: string } }
+ * type BookWithAuthor = Expanded<Book, { ref: ['author']; expand: ['*'] }>;
+ * // { ID, title, stock, …, author: { ID, name, … } | null }
  */
-export type PickAssociations<T, Config extends PickConfig<T>> = Prettify<
-  WithoutAssociations<T> & {
-    [K in keyof Config]: K extends keyof T
-      ? T[K] extends infer U
-        ? U extends null
-          ? null
-          : U extends Array<infer Item>
-            ? Config[K] extends PickConfig<Item>
-              ? Array<PickAssociations<Item, Config[K]>>
-              : Array<WithoutAssociations<Item>>
-            : Config[K] extends PickConfig<NonNullable<U>>
-              ? PickAssociations<NonNullable<U>, Config[K]> | Extract<U, null>
-              : WithoutAssociations<NonNullable<U>> | Extract<U, null>
-        : never
-      : never;
-  }
->;
+export type Expanded<T, Input extends ExpandInput<T> | undefined, Plain = WithoutAssociations<T>> =
+  [Input] extends [undefined] ? Plain
+  : [ExpandStatement<T>] extends [StatementOf<Input>] ? T
+  : Input extends undefined ? Plain
+  : ExpandedTarget<T, '*' | StatementOf<Input>>;
+
+/**
+ * The row {@link TypedCQL.get} returns for the columns `K` or the expand `E`, or `Plain` if both
+ * are left out.
+ */
+export type Row<T, K extends string, E extends ExpandInput<T> | undefined = undefined, Plain = WithoutAssociations<T>> =
+  [NoInference<K>] extends [never] ? Expanded<T, E, Plain> : FlattenDotPaths<T, NoInference<K>>;
+
+/** Keeps the compiler from inferring `K` from the type that the caller expects of the result. */
+type NoInference<K> = [K][K extends unknown ? 0 : never];
