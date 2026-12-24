@@ -13,8 +13,9 @@
 import path from 'node:path';
 import cds from '@sap/cds';
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { Author, Authors, Book, Books, BookTranslation, BookTranslations, Chapter, Chapters, Genre, Genres } from './@cds-models/bookshop';
-import { Books as ServiceBooks } from './@cds-models/BookshopService';
+import { Authors, Books, BookTranslations, Chapters, Covers, Currencies, Genres, Reviews, Settings } from './@cds-models/bookshop';
+import { Books as AdminBooks } from './@cds-models/AdminService';
+import { Books as ServiceBooks, Currencies as ServiceCurrencies, Drafts } from './@cds-models/BookshopService';
 import { TypedCQL } from '../TypedCQL';
 
 const project = path.resolve(import.meta.dirname, 'cap-project');
@@ -34,6 +35,9 @@ const authors          = () => new TypedCQL(Authors);
 const genres           = () => new TypedCQL(Genres);
 const chapters         = () => new TypedCQL(Chapters);
 const bookTranslations = () => new TypedCQL(BookTranslations);
+const currencies       = () => new TypedCQL(Currencies);
+const reviews          = () => new TypedCQL(Reviews);
+const covers           = () => new TypedCQL(Covers);
 
 // ---------------------------------------------------------------------------
 // get
@@ -130,6 +134,25 @@ describe('get', () => {
     expect(await books().get({ where: { stock: 999 } })).toEqual([]);
   });
 
+  it('returns null for a path through an empty association', async () => {
+    await books().insert({ ID: 10, title: 'Beowulf' });
+    expect(await books().get({ columns: ['author.ID', 'author.name'], where: { ID: 10 } })).toEqual([{ author_ID: null, author_name: null }]);
+  });
+
+  it('returns no associations unless they are expanded', async () => {
+    expect(await books().getByPK(1)).not.toHaveProperty('author');
+  });
+
+  it('reads every column for an empty columns list, as CAP does', async () => {
+    expect(await books().get({ columns: [], where: { ID: 1 } })).toEqual(await books().get({ where: { ID: 1 } }));
+  });
+
+  it('reads Map and many columns', async () => {
+    const cover = { ID: 1, meta: { artist: 'Schoenherr' }, sizes: [{ width: 2, height: 3 }], tags: ['desert'] };
+    await covers().insert(cover);
+    expect(await covers().get({ columns: ['ID', 'meta', 'sizes', 'tags'] })).toEqual([cover]);
+  });
+
   it('filters self-referential entity by parent_ID', async () => {
     const result = await genres().get({ where: { parent_ID: 1 } });
     expect(result).toHaveLength(2);
@@ -188,9 +211,25 @@ describe('getByPK', () => {
     expect(await bookTranslations().getByPK({ book_ID: 999, locale: 'en' })).toBeUndefined();
   });
 
+  it('finds a row by a plain key that is not named ID', async () => {
+    expect((await currencies().getByPK('EUR'))?.name).toBe('Euro');
+    expect((await currencies().getByPK({ code: 'USD' }))?.name).toBe('US Dollar');
+  });
+
+  it('finds a row whose key contains an association', async () => {
+    expect((await reviews().getByPK({ book_ID: 1, reviewer: 'ben' }))?.stars).toBe(4);
+  });
+
+  it('rejects an incomplete key instead of returning some row', async () => {
+    // @ts-expect-error the types reject it as well
+    await expect(bookTranslations().getByPK({ book_ID: 1 })).rejects.toThrow('{ book_ID, locale }');
+    // @ts-expect-error the types reject it as well
+    await expect(books().getByPK(undefined)).rejects.toThrow('{ ID }');
+  });
+
   it('inlines associations when expand is provided', async () => {
     const result = await books().getByPK(1, [{ ref: ['author'], expand: ['*'] }]);
-    expect((result as any)?.author?.name).toBe('Frank Herbert');
+    expect(result?.author?.name).toBe('Frank Herbert');
   });
 });
 
@@ -202,8 +241,7 @@ describe('expand', () => {
   it('get with expand inlines the association', async () => {
     const result = await books().get({ expand: [{ ref: ['author'], expand: ['*'] }] });
     expect(result).toHaveLength(4);
-    expect((result[0] as any).author).toBeDefined();
-    expect(typeof (result[0] as any).author.name).toBe('string');
+    for (const row of result) expect(typeof row.author?.name).toBe('string');
   });
 
   it('get with expand and where filters correctly', async () => {
@@ -212,16 +250,22 @@ describe('expand', () => {
       expand: [{ ref: ['author'], expand: ['*'] }],
     });
     expect(result).toHaveLength(1);
-    expect((result[0] as any).author.name).toBe('Frank Herbert');
+    expect(result[0].author?.name).toBe('Frank Herbert');
+  });
+
+  it('is null for a book without the association', async () => {
+    await books().insert({ ID: 10, title: 'Beowulf' });
+    const result = await books().getByPK(10, { ref: ['author'], expand: ['*'] });
+    expect(result?.author).toBeNull();
   });
 
   it('get with expand on a to-many association inlines chapters', async () => {
-    const result = await books().get({
+    const [book] = await books().get({
       where: { ID: 1 },
       expand: [{ ref: ['chapters'], expand: ['*'] }],
     });
-    expect(Array.isArray((result[0] as any).chapters)).toBe(true);
-    expect((result[0] as any).chapters.length).toBeGreaterThan(0);
+    expect(book.chapters).toHaveLength(3);
+    expect(book.chapters.map(chapter => chapter.title)).toContain('Book One: Dune');
   });
 
   it('getOne with expand returns a single row with inlined association', async () => {
@@ -229,7 +273,7 @@ describe('expand', () => {
       where: { ID: 1 },
       expand: [{ ref: ['author'], expand: ['*'] }],
     });
-    expect((result as any)?.author?.name).toBe('Frank Herbert');
+    expect(result?.author?.name).toBe('Frank Herbert');
   });
 
   it('getOne with expand returns undefined when nothing matches', async () => {
@@ -240,28 +284,22 @@ describe('expand', () => {
     expect(result).toBeUndefined();
   });
 
-  it('nested expand: book → author → author.books', async () => {
+  it('a nested level with \'*\' has the columns of its target and the nested association', async () => {
     const result = await books().getOne({
       where: { ID: 1 },
-      expand: [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }],
+      expand: [{ ref: ['author'], expand: ['*', { ref: ['books'], expand: ['*'] }] }],
     });
-    const authorBooks = (result as any)?.author?.books;
-    expect(Array.isArray(authorBooks)).toBe(true);
-    expect(authorBooks.length).toBe(2);
-    expect(authorBooks.map((b: any) => b.title)).toEqual(
-      expect.arrayContaining(['Dune', 'Dune Messiah'])
-    );
+    expect(result?.author?.name).toBe('Frank Herbert');
+    expect(result?.author?.books.map(book => book.title)).toEqual(expect.arrayContaining(['Dune', 'Dune Messiah']));
+    expect(result?.author?.books).toHaveLength(2);
   });
 
-  it('nested expand: get all books with author.books', async () => {
+  it('a nested level without \'*\' has only the nested association, as its type says', async () => {
     const result = await books().get({
       expand: [{ ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] }],
     });
     expect(result).toHaveLength(4);
-    // Every row must have author.books as an array
-    for (const row of result as any[]) {
-      expect(Array.isArray(row.author?.books)).toBe(true);
-    }
+    for (const row of result) expect(Object.keys(row.author ?? {})).toEqual(['books']);
   });
 
   it('nested expand with multiple top-level associations', async () => {
@@ -272,25 +310,22 @@ describe('expand', () => {
         { ref: ['chapters'], expand: ['*'] },
       ],
     });
-    expect((result as any)?.author?.name).toBe('Frank Herbert');
-    expect(Array.isArray((result as any)?.chapters)).toBe(true);
+    expect(result?.author?.name).toBe('Frank Herbert');
+    expect(result?.chapters).toHaveLength(3);
   });
 
-  it('getByPK with nested expand inlines two levels', async () => {
-    const result = await books().getByPK(1, [
-      { ref: ['author'], expand: [{ ref: ['books'], expand: ['*'] }] },
-    ]);
-    expect(Array.isArray((result as any)?.author?.books)).toBe(true);
-    expect((result as any)?.author?.books.length).toBeGreaterThan(0);
+  it('takes a list kept in a variable, more than once', async () => {
+    const withAuthor = [{ ref: ['author'], expand: ['*', { ref: ['books'], expand: ['*'] }] }] as const;
+    const first = await books().getByPK(1, withAuthor);
+    const second = await books().getByPK(1, withAuthor);
+    expect(first?.author?.books).toHaveLength(2);
+    expect(second).toEqual(first);
   });
 });
 
 // ---------------------------------------------------------------------------
 // search
 // ---------------------------------------------------------------------------
-
-const dbKind = (cds.requires as any)?.db?.kind ?? 'sqlite';
-const itOnHana = dbKind === 'hana' ? it : it.skip;
 
 describe('search', () => {
   it('matches rows containing the term in any searchable column', async () => {
@@ -339,23 +374,6 @@ describe('search', () => {
   it('getOne with search returns undefined when nothing matches', async () => {
     expect(await books().getOne({ search: 'zzznomatch' })).toBeUndefined();
   });
-
-  // Multi-term search ORs the terms — SQLite adapter only supports a single
-  // $search value; this test runs only against HANA.
-  itOnHana('multi-term search matches rows containing any of the terms', async () => {
-    const result = await books().get({ search: ['Dune', 'Foundation'] });
-    expect(result.map(b => b.title)).toEqual(
-      expect.arrayContaining(['Dune', 'Dune Messiah', 'Foundation'])
-    );
-  });
-
-  itOnHana('multi-term search combined with where filters correctly', async () => {
-    const result = await books().get({ search: ['Dune', 'Foundation'], where: { author_ID: 1 } });
-    expect(result.every(b => b.author_ID === 1)).toBe(true);
-    expect(result.map(b => b.title)).toEqual(
-      expect.arrayContaining(['Dune', 'Dune Messiah'])
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -378,7 +396,7 @@ describe('distinct', () => {
   it('distinct with where still filters correctly', async () => {
     const result = await books().get({ distinct: true, columns: ['author_ID'], where: { author_ID: 1 } });
     expect(result).toHaveLength(1);
-    expect((result[0] as any).author_ID).toBe(1);
+    expect(result[0].author_ID).toBe(1);
   });
 
   it('getOne with distinct returns a single row', async () => {
@@ -556,9 +574,9 @@ describe('where with or and and', () => {
 
   it('rejects a level with only or, which CAP turns into invalid SQL', async () => {
     // @ts-expect-error the types reject a bare `or` as well
-    await expect(books().count({ or: { ID: 1 } })).rejects.toThrow(/needs a column next to `or`/);
+    await expect(books().count({ or: { ID: 1 } })).rejects.toThrow(/needs a column before `or`/);
     // @ts-expect-error the types reject an empty branch as well
-    await expect(books().delete({ ID: 1, or: {} })).rejects.toThrow(/needs a column next to `or`/);
+    await expect(books().delete({ ID: 1, or: {} })).rejects.toThrow(/needs a column before `or`/);
     expect(await books().count()).toBe(4);
   });
 });
@@ -698,10 +716,23 @@ describe('delete', () => {
     expect(await books().count()).toBe(3);
   });
 
-  it('deletes by string primary key', async () => {
-    await authors().insert({ ID: 10, name: 'Test Author' });
-    await authors().deleteByPK(10);
-    expect(await authors().getByPK(10)).toBeUndefined();
+  it('deletes by a string key that is not named ID, although an ID column matches other rows', async () => {
+    // USD and GBP have the ID 'EUR'.
+    expect(await currencies().deleteByPK('EUR')).toBe(1);
+    expect((await currencies().get({ orderBy: 'code' })).map(currency => currency.code)).toEqual(['GBP', 'USD']);
+  });
+
+  it('rejects an incomplete key instead of deleting every match', async () => {
+    // @ts-expect-error the types reject it as well
+    await expect(bookTranslations().deleteByPK({ book_ID: 1 })).rejects.toThrow('{ book_ID, locale }');
+    // @ts-expect-error the types reject it as well
+    await expect(bookTranslations().deleteByPK(1)).rejects.toThrow('{ book_ID, locale }');
+    // @ts-expect-error the types reject it as well
+    await expect(books().deleteByPK({})).rejects.toThrow('{ ID }');
+    // @ts-expect-error the types reject it as well
+    await expect(books().deleteByPK({ author_ID: 1 })).rejects.toThrow('{ ID }');
+    expect(await bookTranslations().count({ book_ID: 1 })).toBe(2);
+    expect(await books().count()).toBe(4);
   });
 
   it('deletes all rows matching a where clause', async () => {
@@ -742,6 +773,32 @@ describe('delete', () => {
 // ---------------------------------------------------------------------------
 // queryApi — routing through a connected service vs. direct cds.db
 // ---------------------------------------------------------------------------
+
+describe('filters that CAP would run on every row', () => {
+  // Each condition is one that CAP and SQLite read as true for all four books.
+  it.each([
+    ['no operator', {}],
+    ['an undefined operand', { '!=': undefined }],
+    ['two operators', { '>=': 100, '<=': 200 }],
+  ])('a condition with %s changes and deletes nothing', async (_, stock) => {
+    await expect(books().delete({ stock })).rejects.toThrow(/the condition on `stock`/);
+    await expect(books().update({ stock }, { title: 'Overwritten' })).rejects.toThrow(/the condition on `stock`/);
+    expect(await books().count()).toBe(4);
+    expect(await books().count({ title: 'Overwritten' })).toBe(0);
+  });
+
+  it('a range with between and and works', async () => {
+    expect(await books().delete({ stock: { between: 4, and: 6 } })).toBe(1);
+  });
+
+  it('a column named val is compared, not read as a constant', async () => {
+    const settings = new TypedCQL(Settings);
+    await settings.insert([{ name: 'a', val: 1 }, { name: 'b', val: 2 }]);
+    expect(await settings.delete({ val: 99 })).toBe(0);
+    expect(await settings.delete({ val: 1 })).toBe(1);
+    expect(await settings.get()).toEqual([{ name: 'b', val: 2 }]);
+  });
+});
 
 describe('queryApi (service routing)', () => {
   // The cds-typer class generated for the service projection carries the
@@ -797,8 +854,62 @@ describe('queryApi (service routing)', () => {
     });
   });
 
-  it('runs a select() query through the service, so its handlers apply', async () => {
-    const rows = await srv.run(viaService().select({ where: { ID: 1 } }));
-    expect((rows[0] as Record<string, unknown>).readByService).toBe(true);
+  it('runs a select() query through the service, awaited or passed to run', async () => {
+    const [awaited] = await viaService().select({ where: { ID: 1 } });
+    const [passed] = await srv.run(viaService().select({ where: { ID: 1 } }));
+    expect(awaited).toHaveProperty('readByService', true);
+    expect(passed).toHaveProperty('readByService', true);
+  });
+
+  it('applies the authorization of the service to every query, also to an awaited select()', async () => {
+    const admin = await cds.connect.to('AdminService');
+    const repo = new TypedCQL(AdminBooks, admin);
+    await expect(repo.get()).rejects.toMatchObject({ code: 401 });
+    await expect((async () => { await repo.select(); })()).rejects.toMatchObject({ code: 401 });
+    await admin.tx({ user: new cds.User({ id: 'ada', attr: {}, roles: ['admin'] }) }, async (tx) => {
+      expect(await new TypedCQL(AdminBooks, tx).select()).toHaveLength(4);
+    });
+  });
+
+  it('finds and deletes by a key that is not named ID', async () => {
+    const repo = new TypedCQL(ServiceCurrencies, srv);
+    expect((await repo.getByPK('EUR'))?.name).toBe('Euro');
+    await repo.deleteByPK('EUR');
+    expect((await currencies().get({ orderBy: 'code' })).map(currency => currency.code)).toEqual(['GBP', 'USD']);
+  });
+
+  it('finds a row of a draft-enabled entity by its key', async () => {
+    await covers().insert({ ID: 1, tags: ['desert'] });
+    const repo = new TypedCQL(Drafts, srv);
+    expect((await repo.getByPK(1))?.tags).toEqual(['desert']);
+    expect((await repo.getByPK({ ID: 1, IsActiveEntity: true }))?.tags).toEqual(['desert']);
+  });
+
+  // @sap/cds 9 returns the data for an update and an upsert, so the count is not known.
+  const unknownOnCds9 = (count: number) => (cds.version.startsWith('9.') ? undefined : count);
+
+  it('returns the number of rows a write changed, where the service reports it', async () => {
+    expect(await viaService().update({ author_ID: 1 }, { stock: 0 })).toBe(unknownOnCds9(2));
+    expect(await viaService().update({ stock: 999 }, { stock: 0 })).toBe(unknownOnCds9(0));
+    expect(await viaService().upsert([{ ID: 1, title: 'Dune' }, { ID: 70, title: 'New' }])).toBe(unknownOnCds9(2));
+    expect(await viaService().delete({ author_ID: 1 })).toBe(2);
+    expect(await viaService().deleteByPK(3)).toBe(1);
+  });
+
+  it('rejects with the 404 of the service when there is no row to delete', async () => {
+    await expect(viaService().deleteByPK(999)).rejects.toMatchObject({ code: 404 });
+    const noMatch = viaService().delete({ stock: 999 });
+    if (cds.version.startsWith('9.')) await expect(noMatch).rejects.toMatchObject({ code: 404 });
+    else expect(await noMatch).toBe(0);
+    expect(await books().count()).toBe(4);
+  });
+
+  it('returns the same InsertResult as the database', async () => {
+    const one = await viaService().insert({ ID: 62, title: 'One' });
+    expect(one.affectedRows).toBe(1);
+    expect([...one]).toEqual([{ ID: 62 }]);
+    const two = await viaService().insert([{ ID: 63, title: 'Two' }, { ID: 64, title: 'Three' }]);
+    expect(two.affectedRows).toBe(2);
+    expect([...two]).toEqual([{ ID: 63 }, { ID: 64 }]);
   });
 });

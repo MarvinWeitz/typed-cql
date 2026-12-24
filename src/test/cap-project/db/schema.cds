@@ -46,5 +46,28 @@ entity Covers {
       image     : LargeBinary @Core.MediaType: 'image/png';
       thumbnail : Binary;
       tags      : many String;
+      meta      : Map;
+      sizes     : many { width : Integer; height : Integer; };
       book      : Association to Books;
+      credits   : Composition of many { key pos : Integer; name : String; };
+}
+
+// The key is not named ID, and an ordinary column is.
+entity Currencies {
+  key code : String(3);
+      ID   : String;
+      name : String;
+}
+
+// A key that is an association: CAP keeps it as the foreign key book_ID.
+entity Reviews {
+  key book     : Association to Books;
+  key reviewer : String;
+      stars    : Integer;
+}
+
+// CAP reads { val: … } in a where object as a constant, not as this column.
+entity Settings {
+  key name : String;
+      val  : Integer;
 }
